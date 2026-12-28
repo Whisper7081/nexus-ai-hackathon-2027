@@ -98,6 +98,12 @@ Windows 11 验收通过。使用文件关联从项目外的含空格目录打开
 
 ## 3. 项目变更记录（只追加，不覆盖）
 
+### 2026-12-28 · feat · 黑客松授权与审计层内核
+- 新增 `service/core/authority_gate.py`：统一表达动作请求、三类决策、金额阈值、通知名单、审批越界检查与失败升级名单。
+- 新增 `service/tests/test_authority_gate.py`：覆盖自主退款、未知动作 fail-closed、审批金额越界和失败通知去重。
+- 当前只实现离线授权内核，不连接真实支付；后续业务工具接入必须把授权检查放在写操作之前。
+- 验证：本地虚拟环境定向 pytest（授权内核、审计 API、受控工具）14 项通过。
+
 ### 2026-12-27 · docs · 独立拆出与比赛文档架构重写
 - **范围**：`README.md`、`AGENTS.md`、`SECURITY.md`、`TECH.md`、`KNOWLEDGE.md`、`PROCESS.md`、`docs/*.md`（不改代码与依赖）。
 - **改动**：
