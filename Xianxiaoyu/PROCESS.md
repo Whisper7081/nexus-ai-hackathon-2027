@@ -6,6 +6,14 @@
 
 ## 本地实验 · 单件议价
 
+### 第六阶段 · 接入授权核心
+
+引入 Whisper7081 的 core/authority_gate.py（fork 分支 feat/xianxiaoyu，84b87ad），文件未改动。新增 [deal_authority.py](service/agent/deal_authority.py)，作为浏览器演示、桌面离线演示和 mock 后端的默认复核。它只能否决，撤价、接管、过期和版本冲突仍由本地状态机处理。
+
+核心限制「批准金额不超过申请」，议价则是成交价越低风险越大，因此传让价总额，不传成交价。核心对 NaN 批准金额会判为已批准，也接受空的批准范围。适配层对两者均拒绝，待与 Whisper7081 确认是否在核心内修复。当前界面没有让店主另填批准金额，批准单由待审快照生成。failure_recipients 和通知尚未使用，没有接入真实通道。
+
+第五阶段的便携包（含补齐许可声明的 r1，SHA-256 为 11efe72debe174ed9a6eda1fa1e0d09a7912d69128289eb649e58becf3d29c02）在本次接入之前构建，不含授权核心。
+
 ### 第五阶段 · Windows x64 便携交付
 
 本地分支 feat/local-pricing-lab。交付文件 XianXiaoYu-Demo-Win64.zip，132489954 字节，SHA-256 为 d66e0021c9ded350d5f75aa40472e7b2a2c9b30afbedc7f0935efb81b592151f。完整解压，双击 Start.cmd 并点击「启动离线演示」。详见[一分钟演示和移除方法](desktop/scripts/portable-readme.md)。仅演示用，未签名。不加载真实业务入口、账号或平台。便携库在 %LOCALAPPDATA%/XianXiaoYuDemo/data/desktop-demo.sqlite3，独立于源码库。

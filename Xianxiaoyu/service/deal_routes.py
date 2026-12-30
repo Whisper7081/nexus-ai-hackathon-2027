@@ -5,14 +5,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, Body, HTTPException
 
+from agent.deal_authority import AuthorityCheck
 from agent.deal_lab import Choice, Configure, Conflict, Message, SimulatedBoundary, View
-from agent.deal_port import Gateway, LocalCheck, Port, Refused, Unavailable
+from agent.deal_port import Gateway, Port, Refused, Unavailable
 
 
 def lab_router(database: Path | None = None, *, port: Port | None = None) -> APIRouter:
     router = APIRouter(prefix="/api/pricing/lab")
     adapter = SimulatedBoundary(database=database)
-    gateway = Gateway(adapter, LocalCheck() if port is None else port)
+    gateway = Gateway(adapter, AuthorityCheck() if port is None else port)
 
     @router.get("")
     def read() -> View:

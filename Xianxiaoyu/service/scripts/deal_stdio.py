@@ -7,11 +7,12 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from agent.deal_port import Check, LocalCheck, Receipt
+from agent.deal_authority import AuthorityCheck
+from agent.deal_port import Check, Receipt
 from deal_routes import lab_router
 
 
-class DemoCheck(LocalCheck):
+class DemoCheck(AuthorityCheck):
     unavailable = False
 
     async def check(self, request: Check) -> Receipt:
@@ -44,6 +45,7 @@ def serve(database: Path) -> None:
 if __name__ == "__main__":
     if "--demo-test" in sys.argv:
         import tempfile
+
         serve(Path(tempfile.gettempdir()) / "desktop-test.sqlite3")
     else:
         serve(Path("data/desktop-demo.sqlite3"))
