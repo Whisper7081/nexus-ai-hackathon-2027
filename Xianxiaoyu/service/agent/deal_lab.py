@@ -106,6 +106,14 @@ class Choice(Snapshot):
     revision: str
 
 
+class Quote(Snapshot):
+    """店主还价。只有店主端可以提交，买家说「按你上一条说的价」时引用。"""
+
+    action: Literal["quote"]
+    revision: str
+    terms: Terms
+
+
 class Entry(Snapshot):
     sequence: int
     revision: str
@@ -164,7 +172,12 @@ def evaluate(policy: Policy, mid: str, terms: Terms) -> Result:
 
 
 class SimulatedBoundary:
-    """服务端事件日志是唯一状态源。同一数据库下用事务串行化版本比较与追加。"""
+    """服务端事件日志是唯一状态源。同一数据库下用事务串行化版本比较与追加。
+
+    子类可替换存储方法，状态规则保持一份。
+    """
+
+    session = "demo"
 
     def __init__(
         self,
@@ -188,18 +201,14 @@ class SimulatedBoundary:
             try:
                 with db:
                     db.execute("BEGIN IMMEDIATE")
-                    db.execute(
-                        "CREATE TABLE IF NOT EXISTS events "
-                        "(seq INTEGER PRIMARY KEY, data TEXT NOT NULL)"
-                    )
-                    db.execute("CREATE TABLE IF NOT EXISTS received (mid TEXT PRIMARY KEY)")
-                    if not db.execute("SELECT 1 FROM events LIMIT 1").fetchone():
+                    self._prepare(db)
+                    if self._last(db) is None:
                         self._save(
                             db,
                             Entry(
                                 sequence=0,
                                 revision=uuid4().hex,
-                                policy=preset(False, 1),
+                                policy=self._first_policy(db),
                                 created_at=self.clock(),
                                 action="idle",
                             ),
@@ -209,13 +218,38 @@ class SimulatedBoundary:
                 if self.database:
                     db.close()
 
+    def _prepare(self, db: sqlite3.Connection) -> None:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY, data TEXT NOT NULL)"
+        )
+        db.execute("CREATE TABLE IF NOT EXISTS received (mid TEXT PRIMARY KEY)")
+
+    def _first_policy(self, db: sqlite3.Connection) -> Policy:
+        return preset(False, 1)
+
+    def _last(self, db: sqlite3.Connection) -> Entry | None:
+        row = db.execute("SELECT data FROM events ORDER BY seq DESC LIMIT 1").fetchone()
+        return Entry.model_validate_json(row[0]) if row else None
+
+    def _recent(self, db: sqlite3.Connection) -> list[Entry]:
+        rows = db.execute("SELECT data FROM events WHERE seq>0 ORDER BY seq DESC LIMIT 20")
+        return [Entry.model_validate_json(r[0]) for r in rows]
+
+    def _lifetime(self, db: sqlite3.Connection) -> float:
+        """报价识别后多久失效，单位秒。"""
+        return 300
+
+    def _receive(self, db: sqlite3.Connection, mid: str) -> bool:
+        """登记消息标识，重复时返回 False。"""
+        return bool(db.execute("INSERT OR IGNORE INTO received VALUES (?)", (mid,)).rowcount)
+
     def _save(self, db: sqlite3.Connection, entry: Entry) -> Entry:
         db.execute("INSERT INTO events VALUES (?,?)", (entry.sequence, entry.model_dump_json()))
         return entry
 
     def _current(self, db: sqlite3.Connection) -> Entry:
-        row = db.execute("SELECT data FROM events ORDER BY seq DESC LIMIT 1").fetchone()
-        entry = Entry.model_validate_json(row[0])
+        entry = self._last(db)
+        assert entry is not None
         if entry.expires is not None and not entry.created_at <= self.clock() < entry.expires:
             return self._step(db, entry, "expired")
         return entry
@@ -239,21 +273,22 @@ class SimulatedBoundary:
         )
 
     def _view(self, db: sqlite3.Connection, last: Entry) -> View:
-        rows = db.execute("SELECT data FROM events WHERE seq>0 ORDER BY seq DESC LIMIT 20")
         return View(
             revision=last.revision,
             policy=last.policy,
             status=last.action,
             terms=last.terms,
             result=last.result,
-            history=[Entry.model_validate_json(r[0]) for r in rows],
+            history=self._recent(db),
         )
 
     def read(self) -> View:
         with self._transaction() as db:
             return self._view(db, self._current(db))
 
-    def apply(self, command: Message | Configure | Choice, reading: Reading | None = None) -> View:
+    def apply(
+        self, command: Message | Configure | Choice | Quote, reading: Reading | None = None
+    ) -> View:
         terms = offline(command.text) if isinstance(command, Message) else None
         # 提取在锁外。对已经过期的请求保留过期事件，但不提交其他失败的修改。
         with self._transaction() as db:
@@ -267,7 +302,7 @@ class SimulatedBoundary:
         self,
         db: sqlite3.Connection,
         old: Entry,
-        cmd: Message | Configure | Choice,
+        cmd: Message | Configure | Choice | Quote,
         terms: Terms | None,
         reading: Reading | None,
     ) -> Entry:
@@ -312,9 +347,7 @@ class SimulatedBoundary:
             )
 
         if isinstance(cmd, Message):
-            if not db.execute(
-                "INSERT OR IGNORE INTO received VALUES (?)", (cmd.message_id,)
-            ).rowcount:
+            if not self._receive(db, cmd.message_id):
                 raise Conflict
             intent: str | None = rule_intent(cmd.text)
             evidence = None
@@ -337,7 +370,7 @@ class SimulatedBoundary:
                         evidence_seq=evidence,
                         expires=previous_seller.expires
                         if evidence and previous_seller
-                        else now + 300,
+                        else now + self._lifetime(db),
                     )
                 )
             elif intent == "withdraw":
@@ -350,6 +383,13 @@ class SimulatedBoundary:
                 db,
                 state.model_copy(
                     update=dict(message_id=cmd.message_id, reader=reader, quote=quote)
+                ),
+            )
+        if isinstance(cmd, Quote):
+            return self._save(
+                db,
+                fresh("seller_quote").model_copy(
+                    update=dict(terms=cmd.terms, source="seller", expires=now + self._lifetime(db))
                 ),
             )
         if isinstance(cmd, Configure):
@@ -370,7 +410,9 @@ class SimulatedBoundary:
                 db,
                 fresh("seller_quote").model_copy(
                     update=dict(
-                        terms=Terms(amount=9000, payer="seller"), source="seller", expires=now + 300
+                        terms=Terms(amount=9000, payer="seller"),
+                        source="seller",
+                        expires=now + self._lifetime(db),
                     )
                 ),
             )

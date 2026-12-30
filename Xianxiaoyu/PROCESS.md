@@ -120,6 +120,11 @@ Windows 11 验收通过。使用文件关联从项目外的含空格目录打开
 
 ## 3. 项目变更记录（只追加，不覆盖）
 
+### 2026-12-30 · feat · 议价台账 MCP 服务与店主确认页
+- 新增 `service/deal_mcp.py`、`service/deal_desk_app.py`、`service/agent/deal_desk.py` 和 `start-deal-desk.cmd`，未增加依赖。议价状态规则与授权复核沿用原实现，存储改为可按买家和商品分开。
+- MCP 客户端可以查询、登记和申请，批准只在店主确认页提供。
+- 验证：新增测试通过，官方 Python SDK 2.4.1 客户端完成查询、登记和申请，浏览器完成批准、改底线和还价。未用带模型的 AI 客户端测试，未接真实买家。
+
 ### 2026-12-28 · feat · 黑客松授权与审计层内核
 - 新增 `service/core/authority_gate.py`：统一表达动作请求、三类决策、金额阈值、通知名单、审批越界检查与失败升级名单。
 - 新增 `service/tests/test_authority_gate.py`：覆盖自主退款、未知动作 fail-closed、审批金额越界和失败通知去重。

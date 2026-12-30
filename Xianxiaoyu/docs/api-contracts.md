@@ -24,6 +24,20 @@ message 仅产生 identified、shipping_question 或 clarify。review 校验后�
 
 `POST /api/pricing/preview` 受本地鉴权保护。请求体为 `{event, policy}`，字段对应 [Offer、Policy](../service/agent/pricing.py)，金额为整数分。返回 Result，含 decision、reason、net_fen、counter_floor_fen、reply_preview。仅试算，无状态，不执行审批、发送或平台改价。非法输入返回 422。
 
+### 议价台账与店主确认页
+
+独立进程，不挂载到主应用。MCP 工具与接入方式见[议价台账 MCP 服务](mcp-deal-desk.md)。确认页只监听 `127.0.0.1:18766`，除首页外都要求 `X-Owner-Token`，写请求另校验 `Origin`。金额为整数分。
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| GET | `/api/state` | 全部议价、店主以往决定、商品规则和有效期 |
+| POST | `/api/deals/{thread}/decision` | `{revision, action, note}`，action 为 approve、reject、takeover 或 resume |
+| POST | `/api/deals/{thread}/quote` | `{revision, amount, payer}`，记录店主还价，不发送 |
+| POST | `/api/items/{item_id}` | `{title, price, minimum, shipping, fee}`，新增商品或修改规则 |
+| POST | `/api/lifetime` | `{minutes}`，只接受 5、30、120 |
+
+口令错误 401，来源不符或授权核心拒绝 403，不存在 404，状态已变化或过期 409，字段非法 422，复核不可用 503。
+
 ## 1. 健康检查与 LLM
 
 | 方法 | 路径 | 用途 |

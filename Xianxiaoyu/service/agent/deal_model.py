@@ -152,6 +152,31 @@ def parse(raw: str) -> Answer:
     return Answer.model_validate_json(fenced[1] if fenced else body)
 
 
+def judge(text: str, answer: Answer, list_fen: int) -> Reading:
+    """把模型的回答变成可用的识别结果，核对不过就转为澄清。"""
+    if answer.intent == "offer":
+        grounded = ground(text, answer, list_fen)
+        if grounded is None:
+            return Reading(intent="unclear", reader="model_rejected")
+        return Reading(intent="offer", reader="model", terms=grounded[0], quote=grounded[1])
+    if answer.intent != "unclear" and _NUMBER.search(fold(text).replace("一", "")):
+        # 含数字的消息不能只当作咨询或撤价，避免漏掉报价。
+        return Reading(intent="unclear", reader="model_rejected")
+    return Reading(intent=answer.intent, reader="model")
+
+
+class HostReader:
+    """MCP 客户端自己的模型已经读过消息，这里只核对它给出的依据。"""
+
+    name = "MCP 客户端的模型"
+
+    def __init__(self, answer: Answer) -> None:
+        self._answer = answer
+
+    async def read(self, text: str, list_fen: int) -> Reading:
+        return judge(text, self._answer, list_fen)
+
+
 class LLMReader:
     """适配任意 LLMClient。换供应商只需换 client，不改识别与核对逻辑。"""
 
@@ -177,12 +202,4 @@ class LLMReader:
             answer = parse(raw)
         except ValueError:
             return Reading(intent="unclear", reader="model_rejected")
-        if answer.intent == "offer":
-            grounded = ground(text, answer, list_fen)
-            if grounded is None:
-                return Reading(intent="unclear", reader="model_rejected")
-            return Reading(intent="offer", reader="model", terms=grounded[0], quote=grounded[1])
-        if answer.intent != "unclear" and _NUMBER.search(fold(text).replace("一", "")):
-            # 含数字的消息不能只当作咨询或撤价，避免漏掉报价。
-            return Reading(intent="unclear", reader="model_rejected")
-        return Reading(intent=answer.intent, reader="model")
+        return judge(text, answer, list_fen)

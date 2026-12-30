@@ -10,6 +10,7 @@ from agent.deal_lab import (
     Conflict,
     Entry,
     Message,
+    Quote,
     Reading,
     SimulatedBoundary,
     View,
@@ -26,7 +27,7 @@ if TYPE_CHECKING:
 
 class Check(Snapshot):
     attempt: str
-    session: Literal["demo"]
+    session: str
     operation: Literal["review", "approve"]
     snapshot: Entry
 
@@ -100,7 +101,7 @@ class Gateway:
             # 模型故障只影响识别，消息转为澄清，不自动重试也不采用猜测。
             return Reading(intent="unclear", reader="model_unavailable")
 
-    async def apply(self, command: Message | Configure | Choice) -> View:
+    async def apply(self, command: Message | Configure | Choice | Quote) -> View:
         reading = await self._understand(command) if isinstance(command, Message) else None
         if command.action in ("review", "approve"):
             view = await asyncio.to_thread(self.lab.read)
@@ -109,7 +110,7 @@ class Gateway:
                 raise Conflict
             request = Check(
                 attempt=uuid4().hex,
-                session="demo",
+                session=self.lab.session,
                 operation=command.action,
                 snapshot=view.history[0],
             )
