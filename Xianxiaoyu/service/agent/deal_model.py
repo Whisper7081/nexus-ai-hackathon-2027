@@ -23,7 +23,9 @@ price: 买家想成交的金额，逐字摘录原文，例如 "175"。没有则�
 shipping: 说明谁付运费的原文片段，逐字摘录，例如 "包邮"。没有则为 null
 payer: seller 或 buyer，谁承担运费。没有说明则为 null
 quantity: 件数，整数，默认 1
-conditions: 除价格和运费外的附加条件原文，字符串数组，没有则为 []
+conditions: 买家要求卖家额外答应的事，逐字摘录，字符串数组，没有则为 []。
+  算条件：送赠品、换配件、指定发货时间、先发货后付款、寄往特殊地区
+  不算条件：寒暄、夸奖、诉苦、说明购买诚意，以及买家自己会马上付款或下单
 禁止计算、换算或推测金额。多个可能的成交价、降价幅度、折扣、未说明运费都用 unclear。
 示例：{"intent":"offer","price":"175","shipping":"包邮","payer":"seller","quantity":1,"conditions":[]}"""
 
@@ -160,6 +162,10 @@ class LLMReader:
     @property
     def name(self) -> str:
         return self._name
+
+    @property
+    def client(self) -> LLMClient:
+        return self._client
 
     async def read(self, text: str, list_fen: int) -> Reading:
         # 只发送买家原话和公开标价。底价、运费成本和审批状态不得进入提示词。
