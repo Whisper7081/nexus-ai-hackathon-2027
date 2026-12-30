@@ -40,7 +40,7 @@ async function launch(second) {
       await click('启动离线演示');
       if (second) {
         await check('已模拟采纳');
-        if (portable && !fs.existsSync(path.join(tmp, 'XianXiaoYuDemo/data/desktop-demo.sqlite3')))
+        if (portable && !fs.existsSync(path.join(tmp, 'XianXiaoYuDemo-r2/data/desktop-demo.sqlite3')))
           throw Error('user database missing');
         if (await w.getByRole('button', { name: '模拟采纳' }).count())
           throw Error('reused approval');

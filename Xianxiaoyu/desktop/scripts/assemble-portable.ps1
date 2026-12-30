@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Worker,[Parameter(Mandatory)][string]$OutputRoot,[Parameter(Mandatory)][string]$BuildPython)
+param([Parameter(Mandatory)][string]$Worker,[Parameter(Mandatory)][string]$OutputRoot,[Parameter(Mandatory)][string]$BuildPython,[Parameter(Mandatory)][string]$Version)
 $ErrorActionPreference='Stop'
 $workerPath=(Resolve-Path -LiteralPath $Worker).Path
 $dest=[IO.Path]::GetFullPath($OutputRoot)
@@ -17,8 +17,10 @@ try {
     if($LASTEXITCODE){throw 'License collection failed'}
     $cmd=(Get-Content scripts/portable-start.cmd -Raw) -replace '\r?\n',([Environment]::NewLine)
     Set-Content -LiteralPath "$dest/Start.cmd" -Value $cmd -NoNewline -Encoding ascii
+    & $BuildPython scripts/portable-manifest.py $dest $Version
+    if($LASTEXITCODE){throw 'Manifest or content check failed'}
     $blocked=Get-ChildItem -LiteralPath $dest -Recurse -Force -File | Where-Object { $_.Name -match '^\.env|\.sqlite|\.db$|\.jsonl$|\.key$|\.pfx$|^cookies?$' }
     if($blocked){throw 'Unexpected data files in staging directory'}
-    tar.exe -a -cf "$dest.zip" -C $dest Start.cmd README.md runtime desktop licenses
+    tar.exe -a -cf "$dest.zip" -C $dest Start.cmd README.md BUILD.json THIRD-PARTY.txt SHA256SUMS.txt runtime desktop licenses
     if($LASTEXITCODE){throw 'ZIP creation failed'}
 } finally { Pop-Location }

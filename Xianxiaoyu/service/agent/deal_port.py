@@ -1,7 +1,7 @@
 """内部模拟契约。适配器只读复核，不能产生或执行商家决定。"""
 
 import asyncio
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 from uuid import uuid4
 
 from agent.deal_lab import (
@@ -17,8 +17,11 @@ from agent.deal_lab import (
     offline,
     rule_intent,
 )
-from agent.deal_model import Reader
 from agent.pricing import Snapshot
+
+if TYPE_CHECKING:
+    # 只用于类型标注，离线便携包因此不带模型和联网代码。
+    from agent.deal_model import Reader
 
 
 class Check(Snapshot):
@@ -68,7 +71,7 @@ class Gateway:
         lab: SimulatedBoundary,
         port: Port,
         timeout: float = 1.0,
-        reader: Reader | None = None,
+        reader: "Reader | None" = None,
         read_timeout: float = 5.0,
     ):
         self.lab = lab

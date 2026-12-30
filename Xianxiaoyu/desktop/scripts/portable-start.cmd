@@ -10,9 +10,10 @@ if not exist "scripts\offline.cjs" goto missing
 if not exist "out\renderer\index.html" goto missing
 if not exist "out\renderer\assets\offline.js" goto missing
 if not exist "out\renderer\assets\offline.css" goto missing
-echo Offline demo. No Python installation or network port required.
-echo Close the demo window to stop. Data: "%LOCALAPPDATA%\XianXiaoYuDemo"
-"..\runtime\electron.exe" scripts\offline.cjs --portable
+if not defined LOCALAPPDATA goto missing
+if not exist "%LOCALAPPDATA%\" goto missing
+rem Start detached so that no console window stays open behind the demo.
+start "" "..\runtime\electron.exe" scripts\offline.cjs --portable
 if errorlevel 1 goto missing
 popd
 exit /b 0

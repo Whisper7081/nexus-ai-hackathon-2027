@@ -10,7 +10,7 @@ const desktop = path.resolve(__dirname, '..');
 const portable = process.argv.includes('--portable');
 const service = path.resolve(desktop, '../service');
 const dataHome = portable
-  ? path.join(process.env.LOCALAPPDATA || app.getPath('appData'), 'XianXiaoYuDemo')
+  ? path.join(process.env.LOCALAPPDATA || app.getPath('appData'), 'XianXiaoYuDemo-r2')
   : service;
 const root = path.join(desktop, 'out/renderer');
 const profile = portable

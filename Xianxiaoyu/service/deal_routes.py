@@ -1,18 +1,20 @@
 """用于议价实验的隔离路由。不会调用真实适配器。"""
 
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 from fastapi import APIRouter, Body, HTTPException
 
 from agent.deal_authority import AuthorityCheck
 from agent.deal_lab import Choice, Configure, Conflict, Message, SimulatedBoundary, View
-from agent.deal_model import Reader
 from agent.deal_port import Gateway, Port, Refused, Unavailable
+
+if TYPE_CHECKING:
+    from agent.deal_model import Reader
 
 
 def lab_router(
-    database: Path | None = None, *, port: Port | None = None, reader: Reader | None = None
+    database: Path | None = None, *, port: Port | None = None, reader: "Reader | None" = None
 ) -> APIRouter:
     router = APIRouter(prefix="/api/pricing/lab")
     adapter = SimulatedBoundary(database=database)
