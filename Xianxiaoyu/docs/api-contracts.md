@@ -4,6 +4,24 @@
 
 **鉴权约定**：除 `/healthz`、`/docs`、`/openapi.json`、`/redoc` 与平台带自身签名的回调（`/api/qq/events`、`/api/wecom/events`）外，所有 `/api/*` 请求必须携带 `X-API-Token` 或 `Authorization: Bearer`，并满足本机 `Host` / `Origin` 约束；桌面端由主进程自动注入。详见[配置与密钥](configuration.md#本地-http-api-鉴权)。
 
+## 议价试算
+
+源码桌面演示仅在 app://demo 独立进程提供 POST /demo/control，action 支持 start、stop、fail、recover，返回 running 和 fault。启动后 GET /api/pricing/lab 探活。复用本地议价路由，通信经子进程标准流，故障开关仅模拟复核服务不可用，不影响拒绝和接管。普通应用不提供控制接口。
+
+### 本地模拟复核接口
+
+这是项目内部约定，尚未核实 Whisper 的协议。由服务端在 [lab_router](../service/deal_routes.py) 注入 [Port](../service/agent/deal_port.py)，默认 LocalCheck。在 service 目录执行 `python -m scripts.deal_wiring` 可运行替换示例。此接口仅供本机模拟，不对接真实平台。
+
+- 异步 check(Check) 返回 Receipt。请求含单次 attempt、会话 demo、操作 review 或 approve、完整 Entry 快照（消息、来源、商品、金额与运费、策略、版本和期限）。提取阶段不调用。适配器仅复核，不代替商家点击，禁止外部写操作。需支持异步取消，禁止阻塞事件循环。
+- 回执必须原样返回 request。consistent 只表示可以继续本地校验，deny 或快照不符返回 403。异常或复核超时（默认一秒）返回 503。调用方应刷新，不能据此推定已有决定。旧回执不能跨尝试复用。接口没有真实身份认证和签名能力。
+- 最终决定由 SimulatedBoundary 在 SQLite 事务中复核最新版本、状态、金额、时限。过期、接管、撤价、规则变化和重复提交导致冲突 409。拒绝或人工接管无需等待复核。withdrawn 为买家主动撤销，独立于店主 rejected。数据库记录业务事件，未额外保留失败的适配器调用。
+
+实验路由 `/api/pricing/lab` 只在独立演示和桌面 mock 后端提供，使用 [SimulatedBoundary](../service/agent/deal_lab.py)。GET 返回 View，POST 发送带 revision 的 Message、Configure 或 Choice，成功返回最新 View，冲突 409，字段非法 422。应用入口用 SQLite，按事件序号恢复。独立演示限制回环 Host 与写请求 Origin，桌面主应用沿用本地鉴权。
+
+message 仅产生 identified、shipping_question 或 clarify。review 校验后才会产生 pending、blocked 或 clarify。approve、reject 只消费相同版本的 pending。申请不会重置五分钟期限。sample100 和 keyboard 重置示例规则，seller90 插入模拟卖家上句，takeover 停止受理，resume 清空当前条件。历史按新到旧提供最近 20 条，含 source、evidence_seq、expires、policy 与 sequence。不接受客户端自行指定卖家证据或授权状态。
+
+`POST /api/pricing/preview` 受本地鉴权保护。请求体为 `{event, policy}`，字段对应 [Offer、Policy](../service/agent/pricing.py)，金额为整数分。返回 Result，含 decision、reason、net_fen、counter_floor_fen、reply_preview。仅试算，无状态，不执行审批、发送或平台改价。非法输入返回 422。
+
 ## 1. 健康检查与 LLM
 
 | 方法 | 路径 | 用途 |
