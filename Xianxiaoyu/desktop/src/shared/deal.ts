@@ -42,5 +42,8 @@ export interface DealView {
     message_id: string | null;
     terms: DealView['terms'];
     result: PreviewResult | null;
+    reader?: 'rule' | 'model' | 'model_rejected' | 'model_unavailable' | null;
+    quote?: string | null;
   }>;
+  model?: string | null;
 }

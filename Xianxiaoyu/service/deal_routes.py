@@ -7,17 +7,20 @@ from fastapi import APIRouter, Body, HTTPException
 
 from agent.deal_authority import AuthorityCheck
 from agent.deal_lab import Choice, Configure, Conflict, Message, SimulatedBoundary, View
+from agent.deal_model import Reader
 from agent.deal_port import Gateway, Port, Refused, Unavailable
 
 
-def lab_router(database: Path | None = None, *, port: Port | None = None) -> APIRouter:
+def lab_router(
+    database: Path | None = None, *, port: Port | None = None, reader: Reader | None = None
+) -> APIRouter:
     router = APIRouter(prefix="/api/pricing/lab")
     adapter = SimulatedBoundary(database=database)
-    gateway = Gateway(adapter, AuthorityCheck() if port is None else port)
+    gateway = Gateway(adapter, AuthorityCheck() if port is None else port, reader=reader)
 
     @router.get("")
-    def read() -> View:
-        return adapter.read()
+    async def read() -> View:
+        return await gateway.read()
 
     @router.post("")
     async def update(

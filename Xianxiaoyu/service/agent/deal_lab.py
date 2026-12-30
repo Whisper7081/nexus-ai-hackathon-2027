@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Lock
-from typing import Literal, Protocol
+from typing import Literal
 from uuid import uuid4
 
 from pydantic import Field
@@ -21,8 +21,13 @@ class Terms(Snapshot):
     payer: Literal["buyer", "seller"]
 
 
-class Extractor(Protocol):
-    def __call__(self, text: str) -> Terms | None: ...
+class Reading(Snapshot):
+    """规则之外的识别结果。只描述买家意图，不含任何审批信息。"""
+
+    intent: Literal["offer", "shipping_question", "withdraw", "unclear"]
+    reader: Literal["model", "model_rejected", "model_unavailable"]
+    terms: Terms | None = None
+    quote: str | None = None
 
 
 _QUOTE = re.compile(
@@ -32,10 +37,14 @@ _QUOTE = re.compile(
 )
 
 
+def fold(text: str) -> str:
+    """只折叠全角 ASCII。兼容归一化会把 18² 等不明确表达拼成金额。"""
+    return "".join(chr(ord(c) - 0xFEE0) if "！" <= c <= "～" else c for c in text).strip()
+
+
 def offline(text: str) -> Terms | None:
     """只识别完整匹配的单件报价。拒绝数字拼接、多个金额、否定句及缺失条件。"""
-    # 只折叠全角 ASCII。兼容归一化会把 18² 等不明确表达拼成金额。
-    normalized = "".join(chr(ord(c) - 0xFEE0) if "！" <= c <= "～" else c for c in text).strip()
+    normalized = fold(text)
     if re.search(r"[\d.]\s+[\d.]", normalized):
         return None
     compact = re.sub(r"[ \t]+", "", normalized)
@@ -59,14 +68,20 @@ def offline(text: str) -> Terms | None:
     return Terms(amount=amount, payer="seller" if shipping in ("包邮", "含邮") else "buyer")
 
 
-def extract(text: str, model: Extractor | None = None) -> Terms | None:
-    evidence = offline(text)
-    if evidence is None or model is None:
-        return evidence
-    try:
-        return evidence if Terms.model_validate(model(text)) == evidence else None
-    except Exception:
-        return None
+def rule_intent(text: str) -> Literal["reference", "withdraw", "shipping_question"] | None:
+    """固定说法。命中后不需要模型。"""
+    text = unicodedata.normalize("NFKC", text).strip()
+    if text.rstrip("。!") == "那就按你上一条说的价":
+        return "reference"
+    if text.rstrip("。!") in ("我撤销出价", "撤回报价", "取消出价", "我不买了"):
+        return "withdraw"
+    if text.rstrip("?。") in (
+        "页面写着包邮,偏远地区也是吗",
+        "包邮吗",
+        "偏远地区包邮吗",
+    ) or re.fullmatch(r"(?:新疆|西藏|海南|内蒙古|偏远地区)也?包邮吗[?。]?", text):
+        return "shipping_question"
+    return None
 
 
 class Message(Snapshot):
@@ -103,6 +118,8 @@ class Entry(Snapshot):
     source: Literal["buyer", "seller", "reference", "none"] = "none"
     evidence_seq: int | None = None
     expires: float | None = None
+    reader: Literal["rule", "model", "model_rejected", "model_unavailable"] | None = None
+    quote: str | None = None
 
 
 class View(Snapshot):
@@ -112,6 +129,7 @@ class View(Snapshot):
     terms: Terms | None
     result: Result | None
     history: list[Entry]
+    model: str | None = None
 
 
 class Conflict(Exception):
@@ -151,11 +169,9 @@ class SimulatedBoundary:
     def __init__(
         self,
         clock: Callable[[], float] = time.time,
-        model: Extractor | None = None,
         database: Path | None = None,
     ) -> None:
         self.clock = clock
-        self.model = model
         self.database = database
         self.lock = Lock()
         self.memory = None if database else sqlite3.connect(":memory:", check_same_thread=False)
@@ -237,13 +253,13 @@ class SimulatedBoundary:
         with self._transaction() as db:
             return self._view(db, self._current(db))
 
-    def apply(self, command: Message | Configure | Choice) -> View:
-        terms = extract(command.text, self.model) if isinstance(command, Message) else None
+    def apply(self, command: Message | Configure | Choice, reading: Reading | None = None) -> View:
+        terms = offline(command.text) if isinstance(command, Message) else None
         # 提取在锁外。对已经过期的请求保留过期事件，但不提交其他失败的修改。
         with self._transaction() as db:
             old = self._current(db)
             if command.revision == old.revision:
-                new = self._advance(db, old, command, terms)
+                new = self._advance(db, old, command, terms, reading)
                 return self._view(db, new)
         raise Conflict
 
@@ -253,6 +269,7 @@ class SimulatedBoundary:
         old: Entry,
         cmd: Message | Configure | Choice,
         terms: Terms | None,
+        reading: Reading | None,
     ) -> Entry:
         action = cmd.action
         if (old.action == "takeover") != (action == "resume"):
@@ -299,10 +316,16 @@ class SimulatedBoundary:
                 "INSERT OR IGNORE INTO received VALUES (?)", (cmd.message_id,)
             ).rowcount:
                 raise Conflict
-            text = unicodedata.normalize("NFKC", cmd.text).strip()
+            intent: str | None = rule_intent(cmd.text)
             evidence = None
             source = "buyer"
-            if text.rstrip("。!") == "那就按你上一条说的价" and previous_seller:
+            reader: str | None = "rule" if terms or intent else None
+            quote = None
+            if not reader and reading:
+                # 规则认不出时才采用模型结果，规则结论始终优先。
+                terms, intent = reading.terms, reading.intent
+                reader, quote = reading.reader, reading.quote
+            if intent == "reference" and previous_seller:
                 evidence = previous_seller.sequence
                 terms = previous_seller.terms
                 source = "reference"
@@ -317,17 +340,18 @@ class SimulatedBoundary:
                         else now + 300,
                     )
                 )
-            elif text.rstrip("。!") in ("我撤销出价", "撤回报价", "取消出价", "我不买了"):
+            elif intent == "withdraw":
                 state = fresh("withdrawn")
-            elif text.rstrip("?。") in (
-                "页面写着包邮,偏远地区也是吗",
-                "包邮吗",
-                "偏远地区包邮吗",
-            ) or re.fullmatch(r"(?:新疆|西藏|海南|内蒙古|偏远地区)也?包邮吗[?。]?", text):
+            elif intent == "shipping_question":
                 state = fresh("shipping_question")
             else:
                 state = fresh("clarify")
-            return self._save(db, state.model_copy(update={"message_id": cmd.message_id}))
+            return self._save(
+                db,
+                state.model_copy(
+                    update=dict(message_id=cmd.message_id, reader=reader, quote=quote)
+                ),
+            )
         if isinstance(cmd, Configure):
             policy = policy.model_copy(
                 update=dict(

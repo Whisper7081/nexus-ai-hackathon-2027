@@ -14,5 +14,5 @@ if errorlevel 1 (
   exit /b 1
 )
 echo Open http://127.0.0.1:18765 after startup. Press Ctrl+C to stop.
-".venv\Scripts\python.exe" -m scripts.deal_demo
+".venv\Scripts\python.exe" -m scripts.deal_demo %*
 if errorlevel 1 pause

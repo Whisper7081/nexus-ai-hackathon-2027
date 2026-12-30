@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from fastapi.testclient import TestClient
 
-from agent.deal_lab import Choice, Configure, Conflict, Message, SimulatedBoundary, Terms, extract
+from agent.deal_lab import Choice, Configure, Conflict, Message, SimulatedBoundary, Terms, offline
 from scripts.deal_demo import HOST, create_demo
 
 
@@ -40,13 +40,11 @@ def test_abstain(text):
         lab.apply(Choice(action="approve", revision=state.revision))
 
 
-def test_model_and_normalization():
-    assert extract("我出１７２．５０元，包邮？") == Terms(amount=17250, payer="seller")
-    assert extract("160到付") is None
-    assert extract("160运费到付") == Terms(amount=16000, payer="buyer")
-    assert extract("172包邮", lambda _: Terms(amount=99999, payer="buyer")) is None
-    assert extract("172包邮", lambda _: 1 / 0) is None
-    assert extract("172包邮", lambda _: Terms(amount=17200, payer="seller"))
+def test_normalization():
+    assert offline("我出１７２．５０元，包邮？") == Terms(amount=17250, payer="seller")
+    assert offline("160到付") is None
+    assert offline("160运费到付") == Terms(amount=16000, payer="buyer")
+    assert offline("172包邮") == Terms(amount=17200, payer="seller")
 
 
 def submit(lab, message):
@@ -270,4 +268,4 @@ def test_frozen_cases():
         "我付运费，出价165元或160元",
         "180元包邮能卖不送电池",
     ]:
-        assert extract(text) is None
+        assert offline(text) is None

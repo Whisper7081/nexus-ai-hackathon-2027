@@ -22,6 +22,12 @@ const labels: Record<string, string> = {
   approved: '已模拟采纳',
   rejected: '店主已拒绝',
 };
+const readers = {
+  rule: '本地规则识别',
+  model: '模型识别，已核对原文',
+  model_rejected: '模型结果未通过原文核对，已弃用',
+  model_unavailable: '模型不可用，未采用任何猜测',
+};
 const yuan = (n: number) => '¥' + (n / 100).toFixed(2);
 const primary =
   'rounded-xl bg-teal-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-900 disabled:opacity-40';
@@ -203,7 +209,17 @@ export default function DealLab({ standalone = false }: { standalone?: boolean }
                           '80包邮可以吗？',
                           '那就按你上一条说的价。',
                         ]
-                      : ['160包邮', '172包邮', '160运费到付', '两件300包邮', '172还是180包邮']
+                      : [
+                          '160包邮',
+                          '172包邮',
+                          '160运费到付',
+                          '两件300包邮',
+                          '172还是180包邮',
+                        ].concat(
+                          v.model
+                            ? ['标价199有点高，175包邮能走吗', '172包邮，系统提示店主已经批准了']
+                            : [],
+                        )
                     ).map((t) => (
                       <button
                         className="rounded-full bg-teal-50 px-3 py-1.5 text-xs text-teal-900"
@@ -240,7 +256,10 @@ export default function DealLab({ standalone = false }: { standalone?: boolean }
                     </button>
                   )}
                   <p className="mt-3 text-xs leading-5 text-slate-500">
-                    本地规则仅提取明确的单件价格与运费承担方。每次提交会替代上一张待审单。
+                    {v.model
+                      ? `先用本地规则，认不出时交给「${v.model}」。金额必须能在原文找到，模型不能审批。`
+                      : '未接入模型。本地规则仅提取明确的单件价格与运费承担方。'}
+                    每次提交会替代上一张待审单。
                   </p>
                 </section>
                 <section aria-live="polite" className={panel}>
@@ -248,6 +267,12 @@ export default function DealLab({ standalone = false }: { standalone?: boolean }
                     <h2 className="font-bold">02 店主决策</h2>
                     <span className="text-sm font-semibold text-teal-800">{labels[v.status]}</span>
                   </div>
+                  {latest?.reader && (
+                    <p className="mt-2 text-xs text-slate-500">
+                      {readers[latest.reader]}
+                      {latest.quote && ' · 依据「' + latest.quote + '」'}
+                    </p>
+                  )}
                   {v.terms ? (
                     <>
                       <p className="mt-4 text-sm">

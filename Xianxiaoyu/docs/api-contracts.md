@@ -14,6 +14,7 @@
 
 - 异步 check(Check) 返回 Receipt。请求含单次 attempt、会话 demo、操作 review 或 approve、完整 Entry 快照（消息、来源、商品、金额与运费、策略、版本和期限）。提取阶段不调用。适配器仅复核，不代替商家点击，禁止外部写操作。需支持异步取消，禁止阻塞事件循环。
 - 回执必须原样返回 request。consistent 只表示可以继续本地校验，deny 或快照不符返回 403。异常或复核超时（默认一秒）返回 503。调用方应刷新，不能据此推定已有决定。旧回执不能跨尝试复用。接口没有真实身份认证和签名能力。
+- 识别来源由服务端注入 [Reader](../service/agent/deal_model.py)，默认无。View.model 为接入的模型名称，未接入时为 null。Entry.reader 为 rule、model、model_rejected 或 model_unavailable，Entry.quote 为模型识别时的原文依据。模型失败或核对不通过返回 200 和 clarify，不返回错误码。
 - 授权核心的动作是 accept_offer，角色 pricing_assistant，规则为 strict_review，审批人 owner。金额传让价总额（标价减预计到手，整数分），上限为标价减最低到手价，不能传成交价。适配层拒绝 NaN 和无穷大，并要求批准的金额、范围与申请逐项一致。
 - 最终决定由 SimulatedBoundary 在 SQLite 事务中复核最新版本、状态、金额、时限。过期、接管、撤价、规则变化和重复提交导致冲突 409。拒绝或人工接管无需等待复核。withdrawn 为买家主动撤销，独立于店主 rejected。数据库记录业务事件，未额外保留失败的适配器调用。
 

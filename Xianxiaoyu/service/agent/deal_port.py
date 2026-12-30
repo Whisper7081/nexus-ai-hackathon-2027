@@ -10,10 +10,14 @@ from agent.deal_lab import (
     Conflict,
     Entry,
     Message,
+    Reading,
     SimulatedBoundary,
     View,
     evaluate,
+    offline,
+    rule_intent,
 )
+from agent.deal_model import Reader
 from agent.pricing import Snapshot
 
 
@@ -59,12 +63,42 @@ class Unavailable(Exception):
 class Gateway:
     """适配器只允许否决。最终状态变更必须由 SQLite 内的版本与策略检查完成。"""
 
-    def __init__(self, lab: SimulatedBoundary, port: Port, timeout: float = 1.0):
+    def __init__(
+        self,
+        lab: SimulatedBoundary,
+        port: Port,
+        timeout: float = 1.0,
+        reader: Reader | None = None,
+        read_timeout: float = 5.0,
+    ):
         self.lab = lab
         self.port = port
         self.timeout = timeout
+        self.reader = reader
+        self.read_timeout = read_timeout
+
+    def label(self, view: View) -> View:
+        """标明接入的模型，避免把规则或假模型误当成真实模型。"""
+        return view.model_copy(update={"model": self.reader.name}) if self.reader else view
+
+    async def read(self) -> View:
+        return self.label(await asyncio.to_thread(self.lab.read))
+
+    async def _understand(self, command: Message) -> Reading | None:
+        if self.reader is None or offline(command.text) or rule_intent(command.text):
+            return None
+        view = await asyncio.to_thread(self.lab.read)
+        if view.revision != command.revision or view.status == "takeover":
+            raise Conflict  # 过期页面和人工接管期间不调用模型
+        try:
+            async with asyncio.timeout(self.read_timeout):
+                return await self.reader.read(command.text, view.policy.list_fen)
+        except Exception:
+            # 模型故障只影响识别，消息转为澄清，不自动重试也不采用猜测。
+            return Reading(intent="unclear", reader="model_unavailable")
 
     async def apply(self, command: Message | Configure | Choice) -> View:
+        reading = await self._understand(command) if isinstance(command, Message) else None
         if command.action in ("review", "approve"):
             view = await asyncio.to_thread(self.lab.read)
             expected = "pending" if command.action == "approve" else "identified"
@@ -90,4 +124,4 @@ class Gateway:
                 raise Unavailable from exc
             if reply.request.model_dump_json() != original or reply.verdict != "consistent":
                 raise Refused
-        return await asyncio.to_thread(self.lab.apply, command)
+        return self.label(await asyncio.to_thread(self.lab.apply, command, reading))
