@@ -217,6 +217,26 @@ async def test_owner_page_needs_token_and_origin(desk: DealDesk) -> None:
         item |= {"rate": 160, "cap": None}
         saved = await web.post("/api/items/keyboard", json=item, headers=origin | owner)
         assert saved.status_code == 200
+        # 改价不动库存，库存单独修改，并核对店主看到的旧数。
+        stock = "/api/items/keyboard/stock"
+        for sent, status in (
+            ({"count": 1, "was": None}, 200),
+            ({"count": 5, "was": None}, 409),
+            ({"count": -1, "was": 1}, 422),
+            ({"count": 5}, 422),
+        ):
+            reply = await web.post(stock, json=sent, headers=origin | owner)
+            assert reply.status_code == status
+        again = await web.post(
+            "/api/items/keyboard", json=item | {"stock": 9}, headers=origin | owner
+        )
+        assert again.status_code == 422 and desk.stock("keyboard")["on_hand"] == 1
+        sold = {"hold": state["deals"][0]["hold"]["id"], "action": "sold"}
+        settle = f"/api/deals/{deal['thread']}/stock"
+        assert (await web.post(settle, json=sold, headers=origin)).status_code == 401
+        assert (await web.post(settle, json=sold, headers=origin | owner)).status_code == 200
+        assert (await web.post(settle, json=sold, headers=origin | owner)).status_code == 409
+        assert desk.stock("keyboard")["on_hand"] == 0
         bad = await web.post("/api/lifetime", json={"minutes": 9999}, headers=origin | owner)
         assert bad.status_code == 422
 
@@ -245,3 +265,15 @@ async def test_platform_fee_is_the_same_everywhere(desk: DealDesk) -> None:
     agent = Server(Tools(desk, "agent"))
     await call(agent, "record_message", **who, text="175包邮")
     assert "platform_fee" not in json.dumps(await call(agent, "check_deal", **who))
+
+
+async def test_out_of_stock_blocks_requests(desk: DealDesk) -> None:
+    desk.set_stock("keyboard", 0, None)
+    server, who = Server(Tools(desk, "agent")), {"buyer": "甲", "item_id": "keyboard"}
+    [item] = (await call(server, "list_items"))["structuredContent"]["items"]
+    assert item["in_stock"] is False and not {"on_hand", "reserved", "available"} & item.keys()
+    deal = (await call(server, "record_message", **who, text="175包邮"))["structuredContent"]
+    assert not deal["in_stock"] and "stock_hint" in deal
+    asked = await call(server, "request_approval", **who, revision=deal["revision"])
+    assert asked["isError"] and "没有货" in asked["content"][0]["text"]
+    assert desk.overview()[0]["status"] == "identified"

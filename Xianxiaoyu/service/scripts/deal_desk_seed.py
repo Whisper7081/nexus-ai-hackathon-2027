@@ -34,12 +34,16 @@ async def seed(database: Path, now: float | None = None) -> bool:
         deal = await desk.request(deal["thread"], deal["revision"])
         if deal["status"] == "pending":
             moment[0] += 40
-            await desk.decide(
+            done = await desk.decide(
                 deal["thread"],
                 deal["revision"],
                 "approve" if action == "approve" else "reject",
                 note,
             )
+            if done["hold"]:
+                desk.settle(done["thread"], done["hold"]["id"], "sold")
+    desk.set_stock("keyboard", 1, None)
+    desk.set_stock("lamp", 3, None)
     return True
 
 

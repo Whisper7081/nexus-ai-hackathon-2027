@@ -18,7 +18,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from agent.deal_desk import Conflict, DealDesk, NotFound
+from agent.deal_desk import Conflict, DealDesk, NotFound, OutOfStock
 from agent.deal_model import Answer
 from agent.deal_port import Refused, Unavailable
 
@@ -107,7 +107,13 @@ class Tools:
         self.table: dict[
             str, tuple[str, str, type[Args], dict[str, bool], Callable[[Any], Awaitable[object]]]
         ] = {
-            "list_items": ("商品列表", "列出商品编号、名称和标价。", NoArgs, read, self.items),
+            "list_items": (
+                "商品列表",
+                "列出商品编号、名称、标价和是否有货。",
+                NoArgs,
+                read,
+                self.items,
+            ),
             "buyer_history": (
                 "买家历史",
                 "查某个买家聊过什么、报过多少、店主怎么回。回答「之前谈到哪」时用。"
@@ -180,6 +186,8 @@ class Tools:
             return self._failed("参数不对。" + issues)
         except NotFound:
             return self._failed("没有找到。请核对 list_items 里的商品编号，或先登记买家消息。")
+        except OutOfStock:
+            return self._failed("这件商品没有货了，没有提交。不要答应买家，请让店主核对库存。")
         except Conflict:
             return self._failed(
                 "状态已变化、消息重复、报价过期，或店主已接管。请用 check_deal 查看最新状态。"
@@ -209,8 +217,13 @@ class Tools:
                 "title": title,
                 "list_price": yuan(policy.list_fen),
             }
+            stock = self.desk.stock(item_id)
+            row["in_stock"] = stock["available"] != 0
             if self.owner:
                 row |= {
+                    "on_hand": stock["on_hand"],
+                    "reserved": stock["held"],
+                    "available": stock["available"],
                     "minimum_net": yuan(policy.min_net_fen),
                     "seller_shipping_cost": yuan(policy.shipping_fen),
                     "fixed_fee": yuan(policy.fee_fen),
@@ -330,6 +343,7 @@ class Tools:
             "status": deal["status"],
             "status_text": deal["label"],
             "may_accept": deal["usable"],
+            "in_stock": deal["in_stock"],
             "revision": deal["revision"],
             "buyer_text": deal["text"],
             "updated_at": when(deal["updated_at"]),
@@ -341,10 +355,14 @@ class Tools:
             result["evidence"] = deal["evidence"]
         if deal["read_by"] == "model_rejected":
             result["hint"] = "你给的理解和原文对不上，或含有需要人工确认的内容。请向买家问清楚。"
+        elif deal["status"] == "approved" and deal["hold"] and not deal["usable"]:
+            result["hint"] = f"{deal['label']}。不能再按这次批准答应买家，需要时重新登记并申请。"
         elif deal["status"] == "approved" and not deal["usable"]:
             result["hint"] = "这是以前的批准，已超过一天，不能用于这次。请重新登记原话再申请。"
         elif deal["status"] in ("expired", "configured", "invalidated"):
             result["hint"] = "旧报价不能再用。买家仍想要的话，重新登记原话再申请。"
+        if not deal["in_stock"]:
+            result["stock_hint"] = "这件商品没有货了，不要答应买家。"
         if deal["earlier"]:
             past = deal["earlier"]
             result["earlier_decision"] = (

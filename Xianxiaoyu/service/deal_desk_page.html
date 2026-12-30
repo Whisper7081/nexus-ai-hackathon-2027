@@ -96,15 +96,26 @@ function card(deal, decisions) {
     box.append(el("div", { className: "nums" }, num("报价", terms(deal)), deal.platform_fee === null ? null : num("平台费", yuan(deal.platform_fee)), num("到手", yuan(deal.net)),
       num(gap < 0 ? "低于底线" : "高于底线", yuan(Math.abs(gap)))));
   }
-  if (deal.offer !== undefined && deal.platform_fee === null) box.append(el("p", { className: "dim" }, "到手价没有扣平台服务费。可在下方商品里填写平台费率。"));
+  if (deal.status === "pending" && deal.platform_fee === null) box.append(el("p", { className: "dim" }, "到手价没有扣平台服务费。可在下方商品里填写平台费率。"));
   if (deal.read_by === "model") box.append(el("p", { className: "dim" }, `由 AI 识别，依据原文「${deal.evidence}」，请核对。`));
+  if (deal.hold && ["active", "expired", "short"].includes(deal.hold.state)) {
+    const settle = (action, done) => send(`/api/deals/${deal.thread}/stock`, { hold: deal.hold.id, action }, done);
+    const says = { active: `按 ${terms(deal.hold)} 给这位买家留了 1 件，${time(deal.hold.until)} 前有效。`,
+      expired: `${time(deal.hold.at)} 批准的 ${terms(deal.hold)} 已超过一天，货已自动放回。如果其实卖出了，请点已卖出。`,
+      short: "库存比已留出的少，这一件暂时不能答应。请核对库存，或取消这笔。" };
+    box.append(el("p", {}, says[deal.hold.state]), el("div", { className: "row" },
+      el("button", { onclick: () => settle("sold", "已记为卖出。登记过库存的，件数减 1。") }, "已卖出"),
+      el("button", { onclick: () => settle("released", "已取消这笔。") }, deal.hold.state === "expired" ? "没有成交" : "取消，把货放回")));
+  }
+  if (!deal.in_stock && ["pending", "identified"].includes(deal.status)) box.append(el("p", { className: "dim" }, "没有可以答应的货了。"));
   if (deal.status === "pending") {
+    if (deal.hold && deal.hold.state === "active") box.append(el("p", { className: "dim" }, "批准后会替换上面留的那一件。如果那一件已经卖出，请先点已卖出。"));
     const past = decisions.filter((d) => d.item_id === deal.item_id && d.buyer === deal.buyer).slice(0, 3);
     if (past.length) box.append(el("p", { className: "dim" }, "你以前对这位买家：" + past.map((d) =>
       `${time(d.at)} ${d.decision === "approved" ? "批准" : "拒绝"} ${terms(d)}${d.owner_note ? `（${d.owner_note}）` : ""}`).join("；")));
     const note = field(`note-${deal.revision}`, { className: "note", maxLength: 200, placeholder: "备注，可不填，下次会显示", ariaLabel: "备注" });
     box.append(el("div", { className: "row" },
-      el("button", { className: "go", onclick: () => decide("approve", "已批准并记录。", note.value) }, `批准 ${yuan(deal.offer)}`),
+      el("button", { className: "go", disabled: !deal.in_stock, onclick: () => decide("approve", "已批准并记录。", note.value) }, `批准 ${yuan(deal.offer)}`),
       el("button", { className: "no", onclick: () => decide("reject", "已拒绝并记录。", note.value) }, "拒绝"), note),
       el("p", { className: "dim" }, `${time(deal.expires_at)} 前有效`));
   }
@@ -124,6 +135,22 @@ function card(deal, decisions) {
   }
   return box;
 }
+function count(text) { return /^\d{1,5}$/.test(text.trim()) ? Number(text) : null; }
+function stockForm(item) {
+  const { on_hand, held, available } = item.stock, key = `${item.item_id}-stock`;
+  const box = field(key, { className: "num", inputMode: "numeric", value: on_hand === null ? "" : String(on_hand), placeholder: "不限制", ariaLabel: "手里件数" });
+  // 记住开始输入时看到的数，期间卖出过就不覆盖。
+  box.addEventListener("input", () => { if (!kept.has(key + "-was")) kept.set(key + "-was", on_hand); });
+  return el("div", { className: "row" }, el("label", {}, "手里还有 ", box, " 件"),
+    el("button", { onclick: () => {
+      const value = box.value.trim() ? count(box.value) : null;
+      if (box.value.trim() && value === null) { msg.textContent = "库存请填写 0 到 99999 的整数，留空表示不限制。"; return; }
+      const was = kept.has(key + "-was") ? kept.get(key + "-was") : on_hand;
+      kept.delete(key); kept.delete(key + "-was");
+      send(`/api/items/${item.item_id}/stock`, { count: value, was }, "库存已修改。");
+    } }, "修改库存"),
+    el("span", { className: "dim" }, on_hand === null ? "没有登记库存，不限制件数。" : `已留给买家 ${held} 件，还能答应 ${available} 件。`));
+}
 function itemForm(item) {
   const id = item ? item.item_id : "new";
   const input = (name, value) => field(`${id}-${name}`, { className: name === "title" ? "note" : "num", value, inputMode: name === "title" || name === "id" ? "text" : "decimal" });
@@ -136,8 +163,10 @@ function itemForm(item) {
   const fill = (text, rate, cap) => el("button", { onclick: () => {
     for (const [node, value] of [[f.rate, rate], [f.cap, cap]]) { node.value = value; node.dispatchEvent(new Event("input")); }
   } }, text);
+  f.stock = input("first", "1");
+  f.stock.placeholder = "不限制";
   const labelled = (text, node) => el("label", {}, text + " ", node);
-  return el("div", { className: "card row" }, item ? null : labelled("编号", f.id), labelled("名称", f.title), labelled("标价", f.price),
+  const form = el("div", { className: "row" }, item ? null : labelled("编号", f.id), item ? null : labelled("件数", f.stock), labelled("名称", f.title), labelled("标价", f.price),
     labelled("最低到手", f.minimum), labelled("运费成本", f.shipping), labelled("固定费用", f.fee),
     labelled("平台费率 %", f.rate), labelled("单笔封顶", f.cap), fill("普通卖家 0.6%", "0.6", "60"), fill("鱼小铺 1.6%", "1.6", ""),
     el("button", { onclick: () => {
@@ -150,9 +179,14 @@ function itemForm(item) {
         msg.textContent = "请检查：编号只用小写字母和数字，金额和费率最多两位小数，费率在 0 到 30 之间，封顶留空表示不封顶。"; return;
       }
       body.cap = cap || null;
+      if (!item && f.stock.value.trim()) {
+        body.stock = count(f.stock.value);
+        if (body.stock === null) { msg.textContent = "件数请填写 0 到 99999 的整数，留空表示不限制。"; return; }
+      }
       for (const key of [...kept.keys()]) if (key.startsWith(id + "-")) kept.delete(key);
       send(`/api/items/${target}`, body, "已保存。规则有变时，这件商品等待中的报价会作废。");
     } }, item ? "保存" : "添加"));
+  return el("div", { className: "card" }, item ? stockForm(item) : null, form);
 }
 function draw(state) {
   const pending = state.deals.filter((d) => d.status === "pending").sort((a, b) => a.updated_at - b.updated_at);

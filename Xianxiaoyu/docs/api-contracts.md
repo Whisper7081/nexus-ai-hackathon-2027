@@ -48,7 +48,9 @@ message 仅产生 identified、shipping_question 或 clarify。review 校验后�
 | GET | `/api/state` | 全部议价、店主以往决定、商品规则和有效期 |
 | POST | `/api/deals/{thread}/decision` | `{revision, action, note}`，action 为 approve、reject、takeover 或 resume |
 | POST | `/api/deals/{thread}/quote` | `{revision, amount, payer}`，记录店主还价，不发送 |
-| POST | `/api/items/{item_id}` | `{title, price, minimum, shipping, fee, rate, cap}`，新增商品或修改规则。rate 和 cap 必填，cap 可为 null |
+| POST | `/api/items/{item_id}` | `{title, price, minimum, shipping, fee, rate, cap}`，新增商品或修改规则。rate 和 cap 必填，cap 可为 null。新增时可带 stock，已有商品带 stock 返回 422 |
+| POST | `/api/items/{item_id}/stock` | `{count, was}`，修改手里的件数，null 为不限制。was 与当前不符返回 409 |
+| POST | `/api/deals/{thread}/stock` | `{hold, action}`，action 为 sold 或 released，同一次批准只能处理一次 |
 | POST | `/api/lifetime` | `{minutes}`，只接受 5、30、120 |
 
 口令错误 401，来源不符或授权核心拒绝 403，不存在 404，状态已变化或过期 409，字段非法 422，复核不可用 503。

@@ -17,7 +17,7 @@ from fastapi import Path as PathParam
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent.deal_desk import LIFETIMES, Conflict, DealDesk, NotFound
+from agent.deal_desk import LIFETIMES, Conflict, DealDesk, NotFound, OutOfStock
 from agent.deal_lab import Terms
 from agent.deal_port import Refused, Unavailable
 from agent.pricing import Rate
@@ -32,6 +32,7 @@ CSP = (
 )
 Fen = Annotated[int, Field(strict=True, ge=0, le=1_000_000_000)]
 Price = Annotated[int, Field(strict=True, gt=0, le=1_000_000_000)]
+Count = Annotated[int, Field(strict=True, ge=0, le=99_999)]
 
 
 class Body(BaseModel):
@@ -58,6 +59,17 @@ class Item(Body):
     fee: Fen = 0
     rate: Rate
     cap: Price | None
+    stock: Count | None = None  # 只在新增商品时填写
+
+
+class Stock(Body):
+    count: Count | None
+    was: Count | None
+
+
+class Settlement(Body):
+    hold: int
+    action: Literal["sold", "released"]
 
 
 class Lifetime(Body):
@@ -94,6 +106,9 @@ def create_app(desk: DealDesk, token: str) -> FastAPI:
     app.add_exception_handler(
         Conflict, failed(409, "这笔刚刚有变化或已过期，没有执行。请看最新内容再决定。")
     )
+    app.add_exception_handler(
+        OutOfStock, failed(409, "这件商品没有货了，没有执行。如果数量不对，请先改库存。")
+    )
     app.add_exception_handler(NotFound, failed(404, "没有找到这笔议价。"))
     app.add_exception_handler(Refused, failed(403, "授权核心没有放行，没有执行。"))
     app.add_exception_handler(Unavailable, failed(503, "授权核心暂时不可用，没有执行。"))
@@ -107,7 +122,10 @@ def create_app(desk: DealDesk, token: str) -> FastAPI:
         return {
             "deals": desk.overview(),
             "decisions": desk.decisions(limit=50),
-            "items": [{"title": title} | p.model_dump() for _id, title, p in desk.items()],
+            "items": [
+                {"title": title, "stock": desk.stock(item_id)} | p.model_dump()
+                for item_id, title, p in desk.items()
+            ],
             "lifetime": desk.lifetime(),
             "lifetimes": LIFETIMES,
         }
@@ -119,6 +137,15 @@ def create_app(desk: DealDesk, token: str) -> FastAPI:
     @app.post("/api/deals/{thread}/quote")
     async def quote(thread: int, body: Counter) -> dict[str, Any]:
         return await desk.quote(thread, body.revision, Terms(amount=body.amount, payer=body.payer))
+
+    @app.post("/api/deals/{thread}/stock")
+    def settle(thread: int, body: Settlement) -> dict[str, Any]:
+        return desk.settle(thread, body.hold, body.action)
+
+    @app.post("/api/items/{item_id}/stock")
+    def set_stock(item_id: str, body: Stock) -> dict[str, bool]:
+        desk.set_stock(item_id, body.count, body.was)
+        return {"ok": True}
 
     @app.post("/api/items/{item_id}")
     def save_item(
@@ -134,9 +161,10 @@ def create_app(desk: DealDesk, token: str) -> FastAPI:
                 fee=body.fee,
                 rate=body.rate,
                 cap=body.cap,
+                stock=body.stock,
             )
         except ValueError as error:
-            raise HTTPException(422, "商品信息不对") from error
+            raise HTTPException(422, str(error)) from error
         return {"ok": True}
 
     @app.post("/api/lifetime")

@@ -44,6 +44,13 @@ _SCHEMA = (
     "CREATE TABLE IF NOT EXISTS notes (thread INTEGER NOT NULL, seq INTEGER NOT NULL, "
     "note TEXT NOT NULL, PRIMARY KEY (thread, seq))",
     "CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value INTEGER NOT NULL)",
+    # 手里还有几件。没有记录表示店主没有登记库存，不限制。
+    "CREATE TABLE IF NOT EXISTS stock (item_id TEXT PRIMARY KEY REFERENCES items, "
+    "on_hand INTEGER NOT NULL CHECK (on_hand >= 0))",
+    # 每次批准占住一件。status 为 held、sold、released 或 replaced，到期不改写，按时间判断。
+    "CREATE TABLE IF NOT EXISTS holds (thread INTEGER NOT NULL, seq INTEGER NOT NULL, "
+    "at REAL NOT NULL, status TEXT NOT NULL, PRIMARY KEY (thread, seq))",
+    "CREATE UNIQUE INDEX IF NOT EXISTS one_hold ON holds (thread) WHERE status='held'",
 )
 LIFETIMES = (5, 30, 120)  # 分钟
 APPROVAL_SECONDS = 86400.0  # 批准只管当前这一笔，隔天要重新申请
@@ -69,6 +76,18 @@ LABELS = {
 }
 
 
+HOLD_LABELS = {
+    "sold": "已卖出",
+    "released": "店主已取消这笔，货已放回",
+    "expired": "批准已超过一天，货已放回",
+    "short": "库存不够，这次批准暂不算数",
+}
+
+
+class OutOfStock(Conflict):
+    """没有可以再答应的货。"""
+
+
 class NotFound(Exception):
     """商品或会话不存在。"""
 
@@ -83,6 +102,21 @@ def clean_name(value: str) -> str:
 def _minutes(db: sqlite3.Connection) -> int:
     row = db.execute("SELECT value FROM settings WHERE name='lifetime'").fetchone()
     return row[0] if row else LIFETIMES[0]
+
+
+def _on_hand(db: sqlite3.Connection, item_id: str) -> int | None:
+    row = db.execute("SELECT on_hand FROM stock WHERE item_id=?", (item_id,)).fetchone()
+    return row[0] if row else None
+
+
+def _holding(db: sqlite3.Connection, item_id: str, now: float) -> list[int]:
+    """正占着货的会话，先批准的在前。电脑时间被调早时仍算占用，宁可少卖也不重复答应。"""
+    rows = db.execute(
+        "SELECT thread FROM holds JOIN threads ON threads.id=thread "
+        "WHERE item_id=? AND status='held' AND ?<at+? ORDER BY at, thread",
+        (item_id, now, APPROVAL_SECONDS),
+    )
+    return [r[0] for r in rows]
 
 
 class DeskThread(SimulatedBoundary):
@@ -138,6 +172,25 @@ class DeskThread(SimulatedBoundary):
         )
 
     def _save(self, db: sqlite3.Connection, entry: Entry) -> Entry:
+        """库存与状态在同一事务里改动，两位买家不会同时占到最后一件。"""
+        if entry.action in ("pending", "approved"):
+            count = _on_hand(db, entry.policy.item_id)
+            others = [
+                t for t in _holding(db, entry.policy.item_id, self.clock()) if t != self.thread
+            ]
+            if count is not None and len(others) >= count:
+                raise OutOfStock
+        ended = {"approved": "replaced", "rejected": "released", "withdrawn": "released"}
+        if entry.action in ended:
+            db.execute(
+                "UPDATE holds SET status=? WHERE thread=? AND status='held'",
+                (ended[entry.action], self.thread),
+            )
+        if entry.action == "approved":
+            db.execute(
+                "INSERT INTO holds VALUES (?,?,?,'held')",
+                (self.thread, entry.sequence, entry.created_at),
+            )
         db.execute(
             "INSERT INTO events VALUES (?,?,?)",
             (self.thread, entry.sequence, entry.model_dump_json()),
@@ -169,8 +222,18 @@ class DealDesk:
         self.database = database
         self.clock = clock
         with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            first = not db.execute("SELECT 1 FROM sqlite_master WHERE name='holds'").fetchone()
             for statement in _SCHEMA:
                 db.execute(statement)
+            if first:
+                # 升级前已批准且仍有效的，补上占用。
+                db.execute(
+                    "INSERT INTO holds SELECT thread,max(seq),json_extract(data,'$.created_at'),"
+                    "'held' FROM events GROUP BY thread HAVING json_extract(data,'$.action')="
+                    "'approved' AND json_extract(data,'$.created_at')>?",
+                    (clock() - APPROVAL_SECONDS,),
+                )
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -190,14 +253,20 @@ class DealDesk:
         fee: int = 0,
         rate: int = 0,
         cap: int | None = None,
+        stock: int | None = None,
     ) -> None:
-        """新增商品或修改规则，金额为分，费率为万分比。规则有变时版本加一，旧审批随之失效。"""
+        """新增商品或修改规则，金额为分，费率为万分比。规则有变时版本加一，旧审批随之失效。
+
+        stock 只在新增时使用。已有商品的件数用 set_stock 修改，避免改价时误改库存。
+        """
         if not _ITEM_ID.fullmatch(item_id) or not 1 <= len(title.strip()) <= 60:
             raise ValueError("商品编号只能用小写字母、数字、- 和 _，名称不超过 60 字")
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT policy FROM items WHERE item_id=?", (item_id,)).fetchone()
             old = Policy.model_validate_json(row[0]) if row else None
+            if old and stock is not None:
+                raise ValueError("这个编号已经有商品，请直接修改那件商品")
             policy = Policy(
                 item_id=item_id,
                 version=old.version if old else 1,
@@ -216,6 +285,51 @@ class DealDesk:
                 "DO UPDATE SET title=excluded.title, policy=excluded.policy",
                 (item_id, title.strip(), policy.model_dump_json()),
             )
+            if stock is not None:
+                db.execute("INSERT INTO stock VALUES (?,?)", (item_id, stock))
+
+    def set_stock(self, item_id: str, count: int | None, was: int | None) -> None:
+        """店主修改手里的件数，None 表示不限制。was 是店主看到的旧数，对不上就不改。"""
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("SELECT 1 FROM items WHERE item_id=?", (item_id,)).fetchone():
+                raise NotFound
+            if _on_hand(db, item_id) != was:
+                raise Conflict
+            db.execute("DELETE FROM stock WHERE item_id=?", (item_id,))
+            if count is not None:
+                db.execute("INSERT INTO stock VALUES (?,?)", (item_id, count))
+
+    def stock(self, item_id: str) -> dict[str, int | None]:
+        """on_hand 是手里的件数，held 是已留给买家的，available 是还能答应的。"""
+        with self._db() as db:
+            count = _on_hand(db, item_id)
+            held = len(_holding(db, item_id, self.clock()))
+        return {
+            "on_hand": count,
+            "held": held,
+            "available": None if count is None else max(0, count - held),
+        }
+
+    def settle(self, thread: int, hold: int, action: Literal["sold", "released"]) -> dict[str, Any]:
+        """店主确认一次批准的结果。卖出减一件，取消则放回。同一次批准只能处理一次。"""
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            changed = db.execute(
+                "UPDATE holds SET status=? WHERE thread=? AND seq=? AND status='held'",
+                (action, thread, hold),
+            ).rowcount
+            if not changed:
+                raise Conflict
+            if action == "sold":
+                [item_id] = db.execute(
+                    "SELECT item_id FROM threads WHERE id=?", (thread,)
+                ).fetchone()
+                count = _on_hand(db, item_id)
+                if count == 0:
+                    raise OutOfStock
+                db.execute("UPDATE stock SET on_hand=on_hand-1 WHERE item_id=?", (item_id,))
+        return self.status(thread)
 
     def lifetime(self) -> int:
         """报价等待店主确认的有效期，单位分钟。默认 5 分钟，只有店主能改。"""
@@ -293,7 +407,7 @@ class DealDesk:
             # 已过期或规则变过的报价除外，那时重新登记就是要重新申请。
             latest = view.history[0].message_id if view.history else None
             repeated = (
-                self._usable(view) or view.status in ("identified", "pending", "clarify")
+                self._usable(thread, view) or view.status in ("identified", "pending", "clarify")
             ) and (latest is not None and texts.get(latest) == text)
         else:
             repeated = texts.get(message_id) == text
@@ -408,9 +522,36 @@ class DealDesk:
         with self._db() as db:
             return dict(db.execute("SELECT seq,note FROM notes WHERE thread=?", (thread,)))
 
-    def _usable(self, view: View) -> bool:
+    def _usable(self, thread: int, view: View) -> bool:
         age = self.clock() - view.history[0].created_at if view.history else 0
-        return view.status == "approved" and 0 <= age < APPROVAL_SECONDS
+        hold = self._hold(thread) if view.status == "approved" else None
+        return bool(hold and hold["state"] == "active" and age >= 0)
+
+    def _hold(self, thread: int) -> dict[str, Any] | None:
+        """最近一次批准占住的那一件现在怎样。"""
+        with self._db() as db:
+            row = db.execute(
+                "SELECT seq,at,holds.status,item_id,data FROM holds JOIN events USING (thread,seq) "
+                "JOIN threads ON threads.id=thread WHERE thread=? ORDER BY seq DESC LIMIT 1",
+                (thread,),
+            ).fetchone()
+            if row is None:
+                return None
+            seq, at, state, item_id, data = row
+            if state == "held":
+                queue, count = _holding(db, item_id, self.clock()), _on_hand(db, item_id)
+                if thread not in queue:
+                    state = "expired"
+                elif count is not None and queue.index(thread) >= count:
+                    state = "short"  # 店主把件数改少了，先批准的优先
+                else:
+                    state = "active"
+        return self._offer(Entry.model_validate_json(data)) | {
+            "id": seq,
+            "state": state,
+            "at": at,
+            "until": at + APPROVAL_SECONDS,
+        }
 
     @staticmethod
     def _offer(entry: Entry) -> dict[str, Any]:
@@ -440,14 +581,23 @@ class DealDesk:
                 "owner_note": self._notes(thread).get(decided.sequence),
             }
         text = self._texts(thread).get(last.message_id) if last and last.message_id else None
+        hold, stock = self._hold(thread), self.stock(view.policy.item_id)
+        label = LABELS[view.status]
+        if view.status == "approved" and hold:
+            label = HOLD_LABELS.get(hold["state"], label)
+        free = stock["available"]
+        mine = hold is not None and hold["state"] == "active"
         return {
             "thread": thread,
             "buyer": buyer,
             "item_id": view.policy.item_id,
             "title": title,
             "status": view.status,
-            "label": LABELS[view.status],
-            "usable": self._usable(view),
+            "label": label,
+            "usable": self._usable(thread, view),
+            "hold": hold,
+            "stock": stock,
+            "in_stock": free is None or free > 0 or mine,
             "revision": view.revision,
             "updated_at": last.created_at if last else 0.0,
             "expires_at": last.expires if last else None,
@@ -461,4 +611,4 @@ class DealDesk:
         } | (self._offer(last) if last else {})
 
 
-__all__ = ["LABELS", "Conflict", "DealDesk", "NotFound", "clean_name"]
+__all__ = ["LABELS", "Conflict", "DealDesk", "NotFound", "OutOfStock", "clean_name"]
