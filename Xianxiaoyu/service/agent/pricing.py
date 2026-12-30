@@ -95,33 +95,3 @@ def decide(event: Offer, policy: Policy) -> Result:
         counter_floor_fen=floor,
         platform_fee_fen=charged,
     )
-
-
-class ReviewQueue:
-    """单进程回放用。每个会话、商品只保留最近一条待确认报价。"""
-
-    def __init__(self) -> None:
-        self.seen: set[tuple[str, str, str]] = set()
-        self.pending: dict[tuple[str, str], tuple[Offer, Policy, int]] = {}
-
-    def observe(self, event: Offer, policy: Policy, now: int) -> Result:
-        key = (event.session_id, event.item_id)
-        identity = (*key, event.message_id)
-        if identity in self.seen:
-            return Result(decision="skip", reason="duplicate")
-        self.seen.add(identity)
-        self.pending.pop(key, None)
-        result = decide(event, policy)
-        if result.reason == "owner_confirmation":
-            self.pending[key] = (event, policy, now + 300)
-        return result
-
-    def confirm(self, current: Offer, policy: Policy, now: int) -> bool:
-        """仅确认店主采纳，调用方提供最新快照。不会发消息或修改平台。"""
-        key = (current.session_id, current.item_id)
-        entry = self.pending.get(key)
-        if not entry or entry[0].message_id != current.message_id:
-            return False
-        del self.pending[key]
-        event, original, expires = entry
-        return now < expires and event == current and policy == original

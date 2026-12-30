@@ -73,7 +73,7 @@ def may_approve(gate: AuthorityGate, request: ActionRequest, approval: Approval)
 
 
 class AuthorityCheck(LocalCheck):
-    """本地复核通过后，再由授权核心独立判定一次，两者不一致即否决。"""
+    """本地复核通过后，把同一核价结果交给授权核心判定，两者不一致即否决。"""
 
     async def check(self, request: Check) -> Receipt:
         receipt = await super().check(request)

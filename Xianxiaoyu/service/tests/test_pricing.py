@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from agent.guard import check_reply
-from agent.pricing import Offer, Policy, ReviewQueue, decide
+from agent.pricing import Offer, Policy, decide
 
 offer = Offer(
     item_id="i",
@@ -72,28 +72,6 @@ def test_fixed():
 @pytest.mark.parametrize("change", [{"state": "paused"}, {"state": "closed"}, {"item_id": "x"}])
 def test_skip(change):
     assert decide(offer.model_copy(update=change), policy).decision == "skip"
-
-
-@pytest.mark.parametrize("change", [{"shipping_fen": 1500}, {"version": 2}])
-def test_stale(change):
-    queue = ReviewQueue()
-    queue.observe(offer, policy, 0)
-    assert not queue.confirm(offer, policy.model_copy(update=change), 10)
-    assert not queue.confirm(offer, policy, 11)
-
-
-def test_duplicate_expiry_and_replacement():
-    queue = ReviewQueue()
-    queue.observe(offer, policy, 0)
-    assert queue.observe(offer, policy, 290).reason == "duplicate"
-    assert not queue.confirm(offer, policy, 300)
-    second = offer.model_copy(update={"message_id": "2"})
-    latest = offer.model_copy(update={"message_id": "3"})
-    queue.observe(second, policy, 310)
-    queue.observe(latest, policy, 320)
-    assert not queue.confirm(second, policy, 321)
-    assert queue.confirm(latest, policy, 322)
-    assert not queue.confirm(latest, policy, 323)
 
 
 CASES = json.loads(Path(__file__).with_name("fee_cases.json").read_text(encoding="utf-8"))

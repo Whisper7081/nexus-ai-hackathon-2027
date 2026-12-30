@@ -19,14 +19,14 @@ const labels: Record<string, string> = {
   expired: '审批已过期',
   invalidated: '旧报价或审批已失效',
   superseded: '新消息替代旧报价',
-  approved: '已模拟采纳',
+  approved: '已模拟批准',
   rejected: '店主已拒绝',
 };
 const readers = {
   rule: '本地规则识别',
   model: '模型识别，已核对原文',
   model_rejected: '模型结果未通过原文核对，已弃用',
-  model_unavailable: '模型不可用，未采用任何猜测',
+  model_unavailable: '模型不可用，请人工核对',
 };
 const yuan = (n: number) => '¥' + (n / 100).toFixed(2);
 const primary =
@@ -137,7 +137,7 @@ export default function DealLab({ standalone = false }: { standalone?: boolean }
             独立试算
           </button>
         </div>
-        <span className="text-xs text-slate-500">模拟适配器 · 不发送消息，不修改平台价格</span>
+        <span className="text-xs text-slate-500">模拟数据 · 不发送消息，不修改平台价格</span>
       </div>
       {calculator ? (
         <PricingPage offline={standalone} />
@@ -315,7 +315,7 @@ export default function DealLab({ standalone = false }: { standalone?: boolean }
                       {v.status === 'identified' && (
                         <div className="mt-4 space-y-3">
                           <p className="text-sm text-slate-600">
-                            仅提取交易条件。申请后校验底线，符合规则仍需店主确认。
+                            这只是识别结果。申请时校验底线，通过后仍需店主确认。
                           </p>
                           <button
                             className={primary}
@@ -351,7 +351,7 @@ export default function DealLab({ standalone = false }: { standalone?: boolean }
                           disabled={locked || !canChoose}
                           onClick={() => run({ action: 'approve' })}
                         >
-                          模拟采纳
+                          模拟批准
                         </button>
                         <button
                           disabled={stopLocked || !canChoose}

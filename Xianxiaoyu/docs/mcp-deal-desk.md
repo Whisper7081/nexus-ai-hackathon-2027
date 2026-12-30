@@ -1,12 +1,12 @@
 # 议价台账 MCP 服务
 
-把议价识别、底线校验和审批记录提供给任意支持 MCP 的客户端。只处理本机记录，不给买家发消息，不改平台价格，不调用模型，不需要密钥。
+把议价识别、底线校验和审批记录提供给 MCP 客户端。目前只用官方 Python SDK 和项目自带的客户端试过，还没有在带模型的 AI 客户端里测试。只处理本机记录，不给买家发消息，不改平台价格，不调用模型，不需要密钥。
 
 | 部分 | 入口 | 谁用 |
 | --- | --- | --- |
 | MCP 服务 | [deal_mcp.py](../service/deal_mcp.py)，标准输入输出 | AI 客户端，由客户端自动启动 |
 | 店主确认页 | [start-deal-desk.cmd](../start-deal-desk.cmd)，端口 18766 | 店主本人 |
-| 台账 | `service/data/deal-desk.sqlite3`，不进 Git | 两者共用，唯一事实来源 |
+| 台账 | `service/data/deal-desk.sqlite3`，不进 Git | 两者共用 |
 
 ## 接入
 
@@ -81,4 +81,4 @@
 
 ## 检查
 
-在 `service` 目录运行 `python -m pytest tests/test_deal_desk.py tests/test_deal_mcp.py`。
+在 `service` 目录运行 `python -m pytest tests/test_deal_desk.py tests/test_deal_stock.py tests/test_deal_mcp.py`。

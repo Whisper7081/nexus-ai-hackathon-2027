@@ -39,10 +39,10 @@ async function launch(second) {
     try {
       await click('启动离线演示');
       if (second) {
-        await check('已模拟采纳');
+        await check('已模拟批准');
         if (portable && !fs.existsSync(path.join(tmp, 'XianXiaoYuDemo-r2/data/desktop-demo.sqlite3')))
           throw Error('user database missing');
-        if (await w.getByRole('button', { name: '模拟采纳' }).count())
+        if (await w.getByRole('button', { name: '模拟批准' }).count())
           throw Error('reused approval');
         return;
       }
@@ -52,7 +52,7 @@ async function launch(second) {
       await check('买家已撤回出价');
       await analyze('180包邮');
       await click('模拟复核故障');
-      await click('模拟采纳');
+      await click('模拟批准');
       await w.getByRole('alert').waitFor();
       await click('人工接管');
       await check('人工接管中');
@@ -62,8 +62,8 @@ async function launch(second) {
       await click('恢复模拟');
       await check('已恢复 · 等待新消息');
       await analyze('187包邮');
-      await click('模拟采纳');
-      await check('已模拟采纳');
+      await click('模拟批准');
+      await check('已模拟批准');
       await w.screenshot({
         path: portable ? 'portable-deal.png' : 'desktop-deal.png',
         fullPage: true,

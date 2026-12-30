@@ -10,7 +10,7 @@
 
 ### 本地模拟复核接口
 
-这是项目内部约定。由服务端在 [lab_router](../service/deal_routes.py) 注入 [Port](../service/agent/deal_port.py)，默认 [AuthorityCheck](../service/agent/deal_authority.py)，即 LocalCheck 通过后再由 [授权核心](../service/core/authority_gate.py) 独立判定，两者不一致返回 403。在 service 目录执行 `python -m scripts.deal_wiring` 可运行替换示例。此接口仅供本机模拟，不对接真实平台。
+这是项目内部约定。由服务端在 [lab_router](../service/deal_routes.py) 注入 [Port](../service/agent/deal_port.py)，默认 [AuthorityCheck](../service/agent/deal_authority.py)，即 LocalCheck 通过后，把同一核价结果交给[授权核心](../service/core/authority_gate.py)判定，两者不一致返回 403。替换示例见 [test_deal_port.py](../service/tests/test_deal_port.py)。此接口仅供本机模拟，不对接真实平台。
 
 - 异步 check(Check) 返回 Receipt。请求含单次 attempt、会话 demo、操作 review 或 approve、完整 Entry 快照（消息、来源、商品、金额与运费、策略、版本和期限）。提取阶段不调用。适配器仅复核，不代替商家点击，禁止外部写操作。需支持异步取消，禁止阻塞事件循环。
 - 回执必须原样返回 request。consistent 只表示可以继续本地校验，deny 或快照不符返回 403。异常或复核超时（默认一秒）返回 503。调用方应刷新，不能据此推定已有决定。旧回执不能跨尝试复用。接口没有真实身份认证和签名能力。

@@ -56,7 +56,7 @@ with TemporaryDirectory() as folder, sync_playwright() as p:
     def identify(text):
         analyze(text)
         check("已识别 · 未申请审批")
-        assert not page.get_by_role("button", name="模拟采纳").count()
+        assert not page.get_by_role("button", name="模拟批准").count()
 
     with session(folder):
         page.goto(URL)
@@ -72,8 +72,8 @@ with TemporaryDirectory() as folder, sync_playwright() as p:
         stale.get_by_text("待店主确认", exact=True).wait_for()
         click("模拟买家撤价")
         check("买家已撤回出价")
-        assert not page.get_by_role("button", name="模拟采纳").count()
-        stale.get_by_role("button", name="模拟采纳").click()
+        assert not page.get_by_role("button", name="模拟批准").count()
+        stale.get_by_role("button", name="模拟批准").click()
         stale.get_by_role("alert").wait_for()
         stale.close()
         page.screenshot(path="deal-withdrawal.png", full_page=True)
@@ -101,7 +101,7 @@ with TemporaryDirectory() as folder, sync_playwright() as p:
         other.get_by_text("待店主确认", exact=True).wait_for()
         click("人工接管")
         check("人工接管中")
-        other.get_by_role("button", name="模拟采纳").click()
+        other.get_by_role("button", name="模拟批准").click()
         other.get_by_role("alert").wait_for()
         other.close()
     with session(folder):
@@ -115,7 +115,7 @@ with TemporaryDirectory() as folder, sync_playwright() as p:
         click("校验并申请审批")
         check("待店主确认")
         page.get_by_label("卖家运费").fill("12")
-        assert page.get_by_role("button", name="模拟采纳").is_disabled()
+        assert page.get_by_role("button", name="模拟批准").is_disabled()
         click("应用并撤销旧审批")
         check("规则已更新")
         identify("80包邮可以吗？")
@@ -128,17 +128,17 @@ with TemporaryDirectory() as folder, sync_playwright() as p:
         check("店主已拒绝")
         identify("88包邮")
         click("校验并申请审批")
-        click("模拟采纳")
-        check("已模拟采纳")
+        click("模拟批准")
+        check("已模拟批准")
     with session(folder):
         page.reload()
-        check("已模拟采纳")
-        assert not page.get_by_role("button", name="模拟采纳").count()
+        check("已模拟批准")
+        assert not page.get_by_role("button", name="模拟批准").count()
         page.set_viewport_size({"width": 390, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth<=390")
         click("独立试算")
         click("按 ¥172 重新试算")
-        click("模拟采纳")
+        click("模拟批准")
         assert not errors, errors
     browser.close()
     subprocess.run(

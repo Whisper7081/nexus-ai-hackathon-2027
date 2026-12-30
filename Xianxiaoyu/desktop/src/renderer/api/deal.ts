@@ -1,8 +1,10 @@
 import type { DealCommand, DealView, DemoAction, DemoStatus } from '../../shared/deal';
+import { request } from './client';
+
 export function controlDemo(action: DemoAction) {
   return request<DemoStatus>('/demo/control', { method: 'POST', body: { action } });
 }
-import { request } from './client';
+
 const path = '/api/pricing/lab';
 export function readDeal() {
   return request<DealView>(path);

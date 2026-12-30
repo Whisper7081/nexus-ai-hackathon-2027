@@ -93,7 +93,7 @@ function card(deal, decisions) {
   if (deal.text) box.append(el("blockquote", {}, deal.text));
   if (deal.offer !== undefined) {
     const gap = deal.net - deal.minimum;
-    box.append(el("div", { className: "nums" }, num("报价", terms(deal)), deal.platform_fee === null ? null : num("平台费", yuan(deal.platform_fee)), num("到手", yuan(deal.net)),
+    box.append(el("div", { className: "nums" }, num("报价", terms(deal)), deal.platform_fee === null ? null : num("平台服务费", yuan(deal.platform_fee)), num("到手", yuan(deal.net)),
       num(gap < 0 ? "低于底线" : "高于底线", yuan(Math.abs(gap)))));
   }
   if (deal.status === "pending" && deal.platform_fee === null) box.append(el("p", { className: "dim" }, "到手价没有扣平台服务费。可在下方商品里填写平台费率。"));

@@ -39,7 +39,7 @@ export default function OfflineWorkbench() {
       <PageHeader
         eyebrow="闲小鱼 / 本机离线模式"
         title="Agent 工作台"
-        description="仅处理模拟消息 · 不连接账号 · 不发送报价 · 不执行改价"
+        description="本机运行，不联网，不需要账号"
         actions={
           running ? (
             <>
@@ -59,7 +59,7 @@ export default function OfflineWorkbench() {
       />
       {fault && running && (
         <div className="mb-4 rounded-xl bg-amber-100 p-3 text-sm" role="status">
-          模拟故障中 · 校验与采纳会被阻止。恢复复核后请重新核对，系统不会自动重试。
+          模拟故障中 · 校验与批准会被阻止。恢复复核后请重新核对，系统不会自动重试。
         </div>
       )}
       {running ? (
@@ -74,12 +74,11 @@ export default function OfflineWorkbench() {
             </p>
           </div>
           <div className="space-y-5 p-9 text-sm leading-7">
-            <p>
-              启动后自动恢复本机演示记录。点击「停止并返回」或关闭窗口可结束服务。仅使用虚构对话。
-            </p>
+            <p>启动后会恢复上次的演示记录。请只输入虚构对话。</p>
             {failed && (
               <p role="alert" className="text-rose-700">
-                无法启动本地服务。请检查演示数据目录写入权限。便携版请重新完整解压，源码版请检查 service 虚拟环境。
+                无法启动本地服务。请检查演示数据目录写入权限。便携版请重新完整解压，源码版请检查
+                service 虚拟环境。
               </p>
             )}
             <button

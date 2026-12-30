@@ -10,5 +10,5 @@ it('stops after failed startup and offers a retry without rendering active contr
   expect(await screen.findByRole('alert')).toHaveTextContent('无法启动本地服务');
   expect(control).toHaveBeenLastCalledWith('stop');
   expect(screen.getByText('启动离线演示')).toBeEnabled();
-  expect(screen.queryByText('模拟采纳')).toBeNull();
+  expect(screen.queryByText('模拟批准')).toBeNull();
 });

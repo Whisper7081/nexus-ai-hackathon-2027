@@ -17,7 +17,7 @@ const labels = {
   list: '商品标价',
   min: '最低到手',
   shipping: '运费',
-  fee: '其他费用',
+  fee: '固定费用',
   rate: '平台费率 %',
   cap: '单笔封顶，留空不封顶',
 };
@@ -154,7 +154,7 @@ export default function PricingPage({ offline = false }: { offline?: boolean }) 
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold tracking-tight">议价工作台</h1>
         <div className="flex items-center gap-3 text-xs text-slate-500">
-          {offline ? '单文件离线版' : '本地服务试算'} · 仅模拟
+          仅模拟
           <button className={action} onClick={() => set({ ...initial })}>
             重置报价
           </button>
@@ -217,8 +217,7 @@ export default function PricingPage({ offline = false }: { offline?: boolean }) 
             卖家承担运费
           </label>
           <p className="text-xs leading-5 text-slate-500">
-            上方快捷场景会恢复示例费用。所有金额均可调整，其他费用按每单固定金额计算。
-            平台费按成交额计算，买家付运费时把运费也算进成交额。
+            点上方报价会恢复示例费用，平台费率保留。平台服务费按成交额计算，买家付运费时运费也算进去。
           </p>
         </section>
         <section
@@ -262,7 +261,7 @@ export default function PricingPage({ offline = false }: { offline?: boolean }) 
                   买家出价 <b>{money(input.event.offer_fen)}</b>
                 </p>
                 <p className={row}>
-                  卖家运费及其他费用{' '}
+                  卖家运费及固定费用{' '}
                   <b>
                     − {money((form.seller ? input.policy.shipping_fen : 0) + input.policy.fee_fen)}
                   </b>
@@ -297,9 +296,9 @@ export default function PricingPage({ offline = false }: { offline?: boolean }) 
                 {ready && (
                   <button
                     className="rounded-xl bg-teal-800 px-4 py-3 text-sm font-semibold text-white hover:bg-teal-900"
-                    onClick={() => save('模拟采纳')}
+                    onClick={() => save('模拟批准')}
                   >
-                    模拟采纳
+                    模拟批准
                   </button>
                 )}
                 <button className={action} onClick={() => save('拒绝报价')}>
@@ -331,7 +330,7 @@ export default function PricingPage({ offline = false }: { offline?: boolean }) 
             </p>
           ))
         ) : (
-          <p className="text-slate-500">采纳或拒绝后在此显示，离开页面后清空。</p>
+          <p className="text-slate-500">批准或拒绝后在此显示，离开页面后清空。</p>
         )}
       </section>
     </div>

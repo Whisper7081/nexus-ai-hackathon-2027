@@ -181,23 +181,15 @@ class LLMReader:
     """适配任意 LLMClient。换供应商只需换 client，不改识别与核对逻辑。"""
 
     def __init__(self, client: LLMClient, name: str) -> None:
-        self._client = client
-        self._name = name
-
-    @property
-    def name(self) -> str:
-        return self._name
-
-    @property
-    def client(self) -> LLMClient:
-        return self._client
+        self.client = client
+        self.name = name
 
     async def read(self, text: str, list_fen: int) -> Reading:
         # 只发送买家原话和公开标价。底价、运费成本和审批状态不得进入提示词。
         payload = json.dumps(
             {"buyer_message": text, "list_price": f"{list_fen / 100:.2f}"}, ensure_ascii=False
         )
-        raw = await self._client.complete(system=PROMPT, turns=(ChatTurn("user", payload),))
+        raw = await self.client.complete(system=PROMPT, turns=(ChatTurn("user", payload),))
         try:
             answer = parse(raw)
         except ValueError:

@@ -42,10 +42,10 @@ it('binds a decision to the server revision and locks stale offers', async () =>
   render(<DealLab />);
   fireEvent.click(await screen.findByText('作为新消息分析'));
   const review = await screen.findByText('校验并申请审批');
-  expect(screen.queryByText('模拟采纳')).toBeNull();
+  expect(screen.queryByText('模拟批准')).toBeNull();
   fireEvent.click(review);
   expect(send).toHaveBeenCalledWith('first', { action: 'review' });
-  const button = await screen.findByText('模拟采纳');
+  const button = await screen.findByText('模拟批准');
   expect(send).toHaveBeenCalledWith(
     'a',
     expect.objectContaining({ action: 'message', text: '172 包邮，现在拍' }),

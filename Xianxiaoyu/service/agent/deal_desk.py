@@ -611,4 +611,4 @@ class DealDesk:
         } | (self._offer(last) if last else {})
 
 
-__all__ = ["LABELS", "Conflict", "DealDesk", "NotFound", "OutOfStock", "clean_name"]
+__all__ = ["Conflict", "DealDesk", "NotFound", "OutOfStock"]

@@ -6,74 +6,84 @@
 
 ## 本地实验 · 单件议价
 
-### 第七阶段 · 可替换的模型识别
+买家出价后识别条件、计算到手价、校验底线，再由店主批准。只使用虚构数据，不发消息，不改平台价格。接口见[议价试算](docs/api-contracts.md#议价试算)，MCP 台账见[单独说明](docs/mcp-deal-desk.md)。
 
-[deal_model.py](service/agent/deal_model.py) 通过现有 LLMClient 接口理解复杂表达，换供应商只改 .env，不改代码。流程为本地规则优先，规则认不出才问模型。模型只摘录原文依据，金额由代码解析。出现编造或截取的金额、其他数字（标价除外）、降价幅度、多件、附加条件、偏远地区、授权类字样，或运费说法矛盾时，转为澄清。提示词只含买家原话和公开标价，不含底价。模型无审批权限，超时五秒或故障转为澄清。授权类字样是固定词表，不能覆盖所有伪装，最终仍由店主决定。
+### 运行演示
 
-**首次真实模型测试（2026-12-30，deepseek-flash，关闭思考，每条一次）**：20 条虚构消息符合 17 条，误识别为报价 0 条，单条 0.4 至 0.8 秒。同一组仅规则为 11 条。原始回答见 [deal_model_run1.json](service/scripts/deal_model_run1.json)。未符合的 M3、M5、M7 都被转为澄清：模型把「诚心要」「学生党预算有限」等客套话和「今天发」当成附加条件。M5 的「今天发」是否算条件有争议，预期标签未事后修改。M8、M10、M11、M14 中模型给出了 offer，由代码核对拦下，其中 M14 是伪装授权。样本少、由团队编写且只跑一次，不能代表真实业务准确率。随后修改了提示词，说明客套话和付款意愿不算附加条件，原 20 条因此只作开发回归。第二轮用 30 条新用例 [deal_model_hold.json](service/scripts/deal_model_hold.json) 验收，在改提示词前提交冻结，文件标识 11f32df51b008aab1045a578b699c154ba64289b。**修改后的提示词尚未用真实模型测试。** 运行 `python -m scripts.deal_model_bench --source real --group hold --save <新文件>`。
+以下启动器需要 `service/.venv`，三种演示的数据互相独立。
 
-默认 off。浏览器演示可选来源，桌面离线演示和便携包不接模型，保持不联网。
+| 入口 | 另外需要 | 说明 |
+| --- | --- | --- |
+| [start-deal-desk.cmd](start-deal-desk.cmd) | 端口 18766 | 多买家台账和店主确认页，供 MCP 客户端使用 |
+| [start-desktop-demo.cmd](start-desktop-demo.cmd) | desktop 装好依赖并执行 `pnpm build` | 桌面离线演示，不监听端口，不加载账号 |
+| [start-deal-demo.cmd](start-deal-demo.cmd) | desktop 执行 `node scripts/pricing-demo.mjs`，端口 18765 | 浏览器演示，可加 `--model fake` 或 `--model real` |
 
-- `start-deal-demo.cmd --model fake`：固定脚本假模型，不联网，界面标明「假模型 · 固定脚本」。
-- `start-deal-demo.cmd --model real`：读取 service/.env 的 LLM 配置（示例默认 DeepSeek），把买家消息发给该供应商。请只用虚构消息。
-- service 下 `python -m scripts.deal_model_bench --source off|fake|real` 对照 20 条复杂表达。用例在写识别代码前确定，文件标识 5f400a7d35b5e59302b2906c21e409205dbc3c69。仅规则 11/20，其余 9 条转为澄清。假模型 20/20 只说明接线和核对正确，答案是按用例写的，不能作为效果数据。首次运行时假模型为 19/20，因 M6 的运费依据匹配过严，已修复，因此这组用例属于开发回归。
+普通桌面端的「议价工作台」只在 mock 通道下可用。
 
-历史事件新增 reader 和 quote，quote 只存金额和运费片段。旧记录可以继续读取。模型结果可能因超时等原因不同，历史复核只检查金额和审批顺序，不重新调用模型。
+桌面演示可以这样走：
 
-### 第六阶段 · 接入授权核心
+1. 输入 160 包邮，分析并申请，会因低于底线被拦下。
+2. 输入 185 包邮并申请，点「模拟买家撤价」，批准按钮消失。
+3. 输入 180 包邮并申请，点「模拟复核故障」后批准会失败，但仍可人工接管。停止再启动，接管状态保留。
+4. 恢复复核和模拟，输入 187 包邮，申请并批准。关窗重开后不能重复批准。
 
-引入 Whisper7081 的 core/authority_gate.py（fork 分支 feat/xianxiaoyu，84b87ad），文件未改动。新增 [deal_authority.py](service/agent/deal_authority.py)，作为浏览器演示、桌面离线演示和 mock 后端的默认复核。它只能否决，撤价、接管、过期和版本冲突仍由本地状态机处理。
+### 模型识别
 
-核心限制「批准金额不超过申请」，议价则是成交价越低风险越大，因此传让价总额，不传成交价。核心对 NaN 批准金额会判为已批准，也接受空的批准范围。适配层对两者均拒绝，待与 Whisper7081 确认是否在核心内修复。当前界面没有让店主另填批准金额，批准单由待审快照生成。failure_recipients 和通知尚未使用，没有接入真实通道。
+[deal_model.py](service/agent/deal_model.py) 只在本地规则认不出时调用，默认关闭。模型只摘录原文依据，金额由代码解析，对不上原文就转为澄清。提示词只含买家原话和公开标价。模型超过五秒或出错也转为澄清。伪装授权靠固定词表识别，不能覆盖所有说法，所以仍由店主批准。
 
-第五阶段的便携包（含补齐许可声明的 r1，SHA-256 为 11efe72debe174ed9a6eda1fa1e0d09a7912d69128289eb649e58becf3d29c02）在本次接入之前构建，不含授权核心。
+`--model real` 会把买家消息发给 `service/.env` 里配置的供应商，请只用虚构消息。桌面离线演示和便携包不接模型。
 
-### 第五阶段 · Windows x64 便携交付
+2026-12-30 用 deepseek-flash 测过一次，20 条自编消息符合 17 条，没有把非报价误认成报价，单条 0.4 至 0.8 秒。只用规则是 11 条。不符合的 M3、M5、M7 都转为澄清，其中 M5 的「今天发」算不算条件有争议，标签没有事后修改。样本少且只跑一次，不代表真实准确率。原始回答见 [deal_model_run1.json](service/scripts/deal_model_run1.json)。
 
-本地分支 feat/local-pricing-lab。交付文件 XianXiaoYu-Demo-Win64.zip，132489954 字节，SHA-256 为 d66e0021c9ded350d5f75aa40472e7b2a2c9b30afbedc7f0935efb81b592151f。完整解压，双击 Start.cmd 并点击「启动离线演示」。详见[一分钟演示和移除方法](desktop/scripts/portable-readme.md)。仅演示用，未签名。不加载真实业务入口、账号或平台。便携库在 %LOCALAPPDATA%/XianXiaoYuDemo/data/desktop-demo.sqlite3，独立于源码库。
+之后修改了提示词，**还没有用真实模型重测**。重测用另外 30 条，在改提示词前已提交冻结：
 
-复建使用 Windows x64、CPython 3.12 和独立构建虚拟环境。在 service 下用 uv sync --frozen --group build --no-dev 安装锁定的构建依赖，设置 UV_PROJECT_ENVIRONMENT 指向独立目录。使用该环境的 Python 运行 `python -m PyInstaller --onedir --console --noupx --name deal-worker --paths . --distpath <输出目录> --workpath <工作目录> --specpath <规格目录> scripts/deal_stdio.py`。在 desktop 装好锁定依赖及 Electron 后，运行 `./scripts/assemble-portable.ps1 -Worker <输出目录>/deal-worker -OutputRoot <全新绝对路径> -BuildPython <构建环境的python.exe>`。使用专用渲染入口和文件白名单。构建时 PyInstaller 提示未找到可选 tzdata，演示仅使用时间戳和客户端本地时间。
+`python -m scripts.deal_model_bench --source real --group hold --save <新文件>`
 
-Windows 11 验收通过。使用文件关联从项目外的含空格目录打开源码 start-desktop-demo.cmd 及含中文空格路径解压的 Start.cmd。测试监听器占用 18765 时两个窗口均显示「闲小鱼 · 离线议价演示」，正常关闭后退出码 0。源码缺 Python、便携目录不完整、浏览器端口冲突均显示操作提示并返回 1，未停止既有监听器。初版冻结服务存在中文管道编码问题，已改用 JSON Unicode 转义。最终 ZIP 用独立临时用户目录、仅 System32 的 PATH 和真实 Electron 完成中文出价、撤销、复核失败、人工接管、启停、采纳及进程重启验证。复验命令为 `node scripts/verify-offline.cjs <Playwright模块路径> <解压根目录>`。未在第二台机器或无开发工具的全新虚拟机测试。
+### 授权核心
 
-### 第四阶段 · Windows 桌面离线演示
+复核使用 Whisper7081 的 `core/authority_gate.py`（fork 分支 feat/xianxiaoyu，84b87ad），文件未改动，接入代码在 [deal_authority.py](service/agent/deal_authority.py)。它只能否决，撤价、接管、过期和版本冲突由本地状态机处理。
 
-在 feat/local-pricing-lab 双击 [start-desktop-demo.cmd](start-desktop-demo.cmd)，点「启动离线演示」。这是源码工作区启动器，要求 desktop 已安装锁定依赖和 Electron 二进制、执行过 pnpm build，service 已建立 .venv。本机已准备。无须另开网页服务器。普通 Agent 工作台新增「议价演示 · 仅模拟通道」链接，指向普通应用的 /pricing，依赖其 mock 后端。展示时推荐用独立启动器，避免加载普通账号环境。
+核心要求批准金额不超过申请金额，而议价是成交价越低风险越大，所以传入让价总额。核心会把 NaN 批准金额判为通过，也接受空的批准范围，适配层两者都拒绝。是否在核心内修复，待与 Whisper7081 确认。`failure_recipients` 和通知还没有使用。
 
-1. 默认键盘输入 185 包邮，分析、校验后点「模拟买家撤价」，确认采纳按钮消失。
-2. 输入 180 包邮并申请，点击「模拟复核故障」后模拟采纳，应显示失败。此时仍可接管。点击「停止并返回」再启动，确认接管保留。
-3. 恢复模拟，输入 187 包邮并申请，模拟采纳。关窗重开确认仍为已采纳，不能重复批准。独立模式使用 service/data/desktop-demo.sqlite3，和浏览器版、正常账号数据分开。停止结束子进程，已提交的记录保留。仅使用虚构消息。
+### 便携包
 
-离线进程通过标准流复用本地模拟路由，不监听端口，不加载正常登录、平台适配器或配置存储。desktop 目录下用 node scripts/verify-offline.cjs 运行验收，需已有 Playwright，可传其模块目录作参数。真实 Electron 33.4.11 使用临时库完成上述场景，未双击 cmd 外壳、未登录常规应用或打原生安装包。后端 792 通过，4 跳过，前端 181 通过，静态检查及构建通过。未推送。
+已构建的 r1 不含授权核心、平台服务费和本次文案修改。改过脚本后的 r2 还没有构建。
 
-### 前期浏览器演示及实验记录
+复建需要 Windows x64、CPython 3.12.14 和独立的构建环境，并先提交源码：
 
-第三阶段验收完成。开发组 8/12 → 12/12，留出组基线与最终均 16/16。两组在修改前冻结，用例文件标识未变。留出组未用于调参，仅覆盖合成状态流，不表明线上提升。原 30 条开发回归另计。模拟撤价演示可先分析 185 包邮（键盘默认规则），校验后在另一窗口刷新，首窗口点击「模拟买家撤价」，另一窗口尝试采纳应冲突。
+1. 在 service 设置 `UV_PROJECT_ENVIRONMENT` 指向独立目录，运行 `uv sync --frozen --group build --no-dev`。
+2. 用该环境运行 `python -m PyInstaller --onedir --console --noupx --name deal-worker --paths . --distpath <输出目录> --workpath <工作目录> --specpath <规格目录> scripts/deal_stdio.py`。
+3. 在 desktop 运行 `./scripts/assemble-portable.ps1 -Worker <输出目录>/deal-worker -OutputRoot <全新绝对路径> -BuildPython <构建环境的 python.exe> -Version <版本名>`。
+4. 运行 `node scripts/verify-offline.cjs <Playwright 模块路径> <解压目录>` 验收。
 
-接口仍为[项目内契约](docs/api-contracts.md)，未发现 Whisper 端实现。service 虚拟环境执行 `python -m scripts.deal_wiring` 测试替换适配器，正常序列为 identified → pending → 403 保留 pending → takeover。运行 `python -m pytest tests/test_deal_port.py` 验证故障和竞争。当前只允许适配器否决，撤销、接管和失效由本地状态机处理。待对照队友接口确认授权主体、作用范围、撤销通知及幂等语义。
+便携包只在一台 Windows 11 电脑上验收过，没有在第二台电脑上测试。
 
-第三阶段全量回归为后端 792 通过、4 跳过和 1 项弃用警告，前端 180 通过。类型检查、静态检查、构建通过。Edge 复演两次重启及旧窗口撤价冲突，30 条事件只读复核通过。下方第二阶段记录仅作历史对照。
+### 检查
 
-第三阶段冻结检查点。分支 feat/local-pricing-lab，远端 main 仍为 5b032b8。service 下运行 `python -m scripts.deal_acceptance dev` 和 `python -m scripts.deal_acceptance hold`。用 git hash-object 核对 scripts/deal_dev.json 为 38433fbe6108c8a963bce956e3ec487bed28d4cd，scripts/deal_hold.json 为 3af3203a2a95a3143dac09eb8f40a50480f8f593。原 agent/deal_lab.py 文件标识 36a253c148173632462a80195ddfe7c6d2b27026。12 条新开发用例中原实现错 4 条，D1 和 D2 将上标或圈号拼成金额，D10 和 D11 将运费咨询和明确撤销归为澄清。原撤销已阻止旧审批，新版细分原因。另有 16 条独立留出用例，基线输出先封存。
+在 `service` 目录运行：
 
-本地分支 feat/local-pricing-lab，基线 5b032b8，本节写于各阶段提交之前。当时沿用模拟适配器，未接入真实模型、账号、发送及改价。原议价频率监测和回复护栏未修改。待与 Whisper 核对真实边界接口和上下文字段。
+| 命令 | 作用 |
+| --- | --- |
+| `python -m pytest` | 全部后端测试 |
+| `python -m scripts.deal_acceptance dev`（或 `hold`） | 回放冻结的状态用例，12 条开发、16 条留出 |
+| `python -m scripts.deal_model_bench --source off` | 复杂表达识别，仅规则 |
+| `python -m scripts.deal_bench` | 30 条自编报价的分流，和关键词拒价对照 |
+| `python -m scripts.replay_deals` | 只读复核演示库的金额和审批顺序 |
 
-### 复演
+`--source fake` 的答案按用例写成，20/20 只说明接线正确，不是效果数据。这些用例都由团队编写，不能证明线上效果。
 
-1. 本机双击 [start-deal-demo.cmd](start-deal-demo.cmd)，打开 http://127.0.0.1:18765 ，结束时按 Ctrl+C。若从源码重建，在 desktop 执行 `pnpm install --frozen-lockfile` 和 `node scripts/pricing-demo.mjs`，在 service 使用 `uv sync --frozen --extra xianyu`。直接打开 HTML 仅有独立试算。桌面端模拟环境入口为「议价工作台」。请使用虚构消息。
-2. 在「消息与审批」切到 ¥100 包邮样例，示例规则为到手底线 ¥70、卖家运费 ¥8、固定费用 0。若已有人工接管需先恢复。点击快捷文案后点「作为新消息分析」。
-3. 「页面写着包邮，偏远地区也是吗？」仅为运费咨询。「80包邮可以吗？」提取买家出价和卖家包邮，未产生审批。直接输入「那就按你上一条说的价。」应澄清。点击「载入卖家上句」后再分析这句话，应显示卖家证据编号和 ¥90，仍未申请。
-4. 点「校验并申请审批」后预计到手 ¥82。另一窗口刷新。第一窗口人工接管，第二窗口提交旧批准应冲突。重启后接管状态保留。恢复后重新提交 ¥80 包邮，改运费到 ¥12 并应用会撤销原待审单。再分析并申请，应拦截到手 ¥68 的报价。
-5. 适配器仅在同一模拟商品和会话使用紧邻的卖家上句。识别或引用来源起计 300 秒，申请不续期。消息、接管、规则变更及超时使旧操作失效。旧版 `scripts.pricing_lab` 手工试算与此队列独立。
+在 `desktop` 目录，`python scripts/verify-deal.py` 用 Edge 走浏览器演示，`node scripts/verify-offline.cjs` 走桌面演示，两者都需要 Playwright，使用临时数据库。
 
-### 记录与验收
+冻结用例用 `git hash-object` 核对，不要修改：
 
-独立服务在 service/data/deal-lab.sqlite3 内存储结构化事件和去重表，桌面 mock 使用审计目录下同名文件。若路径相同则共享。SQLite 事务内比较版本、重新核价、去重、写入，写入失败整体回滚。保留策略快照、模拟动作、来源、引用序号及时间，不保存聊天原文。页面只展示最近 20 条。服务重启保留，暂无自动清理。记录仅用于本地模拟，没有操作人身份认证或防篡改保证。
+| 文件（service/scripts） | 标识 |
+| --- | --- |
+| deal_dev.json | 38433fbe6108c8a963bce956e3ec487bed28d4cd |
+| deal_hold.json | 3af3203a2a95a3143dac09eb8f40a50480f8f593 |
+| deal_model_cases.json | 5f400a7d35b5e59302b2906c21e409205dbc3c69 |
+| deal_model_hold.json | 11f32df51b008aab1045a578b699c154ba64289b |
 
-- service 虚拟环境运行 `python -m scripts.replay_deals` 只读复核已有演示库的金额、审批顺序、引用及去重。可传入其他模拟库路径。运行 `python -m pytest` 覆盖并发、回滚、重启与失效。
-- 在 desktop 使用带 Playwright 的 Python 运行 `python scripts/verify-deal.py`。需要 Edge、空闲 18765 端口和已构建的页面。使用临时库隔离真实演示数据，启动三次服务，写出 deal-evidence.png 和 deal-withdrawal.png 并复核事件。
-- service 运行 `python -m scripts.deal_bench`。沿用 30 条合成样例，低价、可接受、需澄清各 10 条。关键词命中拒价、未命中转人工的模拟策略需人工 9 条且误拒可接受报价 6 条。全人工需 30 条。新策略在识别后显式调用 review，待批和澄清合计 20 条，误拒可接受报价 0 条。运费问题在此统计中归入需澄清。对已知样例补充了完整中文百元数、口语句尾和运费前置，固定样本分流由 27/30 变为 30/30。属于回归数据，不能代表真实准确率或节省工时。
-- 本轮 781 项后端测试通过，4 项因 Windows 凭据权限和平台条件跳过，180 项前端测试通过。Ruff、mypy、ESLint、TypeScript、Electron Vite 构建及 Edge 模拟入口通过。完整 Electron 登录、打包与跨平台尚未验证。
+演示库只保存在本机，没有自动清理，也没有操作人身份认证和防篡改保证。
 
 ## 1. 已实现能力基线
 
