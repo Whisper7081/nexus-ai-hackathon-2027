@@ -93,9 +93,10 @@ function card(deal, decisions) {
   if (deal.text) box.append(el("blockquote", {}, deal.text));
   if (deal.offer !== undefined) {
     const gap = deal.net - deal.minimum;
-    box.append(el("div", { className: "nums" }, num("报价", terms(deal)), num("到手", yuan(deal.net)),
+    box.append(el("div", { className: "nums" }, num("报价", terms(deal)), deal.platform_fee === null ? null : num("平台费", yuan(deal.platform_fee)), num("到手", yuan(deal.net)),
       num(gap < 0 ? "低于底线" : "高于底线", yuan(Math.abs(gap)))));
   }
+  if (deal.offer !== undefined && deal.platform_fee === null) box.append(el("p", { className: "dim" }, "到手价没有扣平台服务费。可在下方商品里填写平台费率。"));
   if (deal.read_by === "model") box.append(el("p", { className: "dim" }, `由 AI 识别，依据原文「${deal.evidence}」，请核对。`));
   if (deal.status === "pending") {
     const past = decisions.filter((d) => d.item_id === deal.item_id && d.buyer === deal.buyer).slice(0, 3);
@@ -129,16 +130,26 @@ function itemForm(item) {
   const f = { id: input("id", ""), title: input("title", item ? item.title : "") };
   for (const [name, key] of [["price", "list_fen"], ["minimum", "min_net_fen"], ["shipping", "shipping_fen"], ["fee", "fee_fen"]])
     f[name] = input(name, item ? (item[key] / 100).toFixed(2) : name === "fee" ? "0" : "");
+  f.rate = input("rate", item ? String(item.rate_bp / 100) : "");
+  f.cap = input("cap", item && item.cap_fen !== null ? (item.cap_fen / 100).toFixed(2) : "");
+  f.cap.placeholder = "不封顶";
+  const fill = (text, rate, cap) => el("button", { onclick: () => {
+    for (const [node, value] of [[f.rate, rate], [f.cap, cap]]) { node.value = value; node.dispatchEvent(new Event("input")); }
+  } }, text);
   const labelled = (text, node) => el("label", {}, text + " ", node);
   return el("div", { className: "card row" }, item ? null : labelled("编号", f.id), labelled("名称", f.title), labelled("标价", f.price),
     labelled("最低到手", f.minimum), labelled("运费成本", f.shipping), labelled("固定费用", f.fee),
+    labelled("平台费率 %", f.rate), labelled("单笔封顶", f.cap), fill("普通卖家 0.6%", "0.6", "60"), fill("鱼小铺 1.6%", "1.6", ""),
     el("button", { onclick: () => {
       const body = { title: f.title.value };
       for (const name of ["price", "minimum", "shipping", "fee"]) body[name] = fen(f[name].value);
+      body.rate = fen(f.rate.value);
+      const cap = f.cap.value.trim() ? fen(f.cap.value) : 0;
       const target = item ? item.item_id : f.id.value.trim();
-      if (!/^[a-z0-9_-]{1,32}$/.test(target) || !body.title.trim() || !body.price || Object.values(body).includes(null)) {
-        msg.textContent = "请检查：编号只用小写字母和数字，金额最多两位小数。"; return;
+      if (!/^[a-z0-9_-]{1,32}$/.test(target) || !body.title.trim() || !body.price || Object.values(body).includes(null) || body.rate > 3000 || cap === null || (f.cap.value.trim() && !cap)) {
+        msg.textContent = "请检查：编号只用小写字母和数字，金额和费率最多两位小数，费率在 0 到 30 之间，封顶留空表示不封顶。"; return;
       }
+      body.cap = cap || null;
       for (const key of [...kept.keys()]) if (key.startsWith(id + "-")) kept.delete(key);
       send(`/api/items/${target}`, body, "已保存。规则有变时，这件商品等待中的报价会作废。");
     } }, item ? "保存" : "添加"));

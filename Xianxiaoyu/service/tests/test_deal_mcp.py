@@ -211,7 +211,37 @@ async def test_owner_page_needs_token_and_origin(desk: DealDesk) -> None:
         state = (await web.get("/api/state", headers=owner)).json()
         assert state["decisions"][0]["owner_note"] == "可以"
         item = {"title": "键盘", "price": 19900, "minimum": 17000, "shipping": 1200}
+        # 漏传费率要报错，不能悄悄当成 0。
+        unclear = await web.post("/api/items/keyboard", json=item, headers=origin | owner)
+        assert unclear.status_code == 422
+        item |= {"rate": 160, "cap": None}
         saved = await web.post("/api/items/keyboard", json=item, headers=origin | owner)
         assert saved.status_code == 200
         bad = await web.post("/api/lifetime", json={"minutes": 9999}, headers=origin | owner)
         assert bad.status_code == 422
+
+
+async def test_platform_fee_is_the_same_everywhere(desk: DealDesk) -> None:
+    desk.save_item("keyboard", "键盘", price=19900, minimum=16000, shipping=1200, rate=160)
+    server, who = Server(Tools(desk)), {"buyer": "甲", "item_id": "keyboard"}
+    item = (await call(server, "list_items"))["structuredContent"]["items"][0]
+    assert item["platform_fee_rate"] == "1.60%" and item["platform_fee_cap"] is None
+
+    deal = (await call(server, "record_message", **who, text="172包邮"))["structuredContent"]
+    assert (deal["platform_fee"], deal["net_to_owner"]) == ("2.75", "157.25")
+    asked = await call(server, "request_approval", **who, revision=deal["revision"])
+    blocked = asked["structuredContent"]
+    assert blocked["status"] == "blocked" and blocked["lowest_acceptable_offer"] == "174.80"
+    shown = desk.overview()[0]
+    assert (shown["platform_fee"], shown["net"], shown["floor"]) == (275, 15725, 17480)
+
+    deal = (await call(server, "record_message", **who, text="174.8包邮"))["structuredContent"]
+    asked = await call(server, "request_approval", **who, revision=deal["revision"])
+    assert asked["structuredContent"]["status"] == "pending"
+
+    # 改费率等于改规则，等待中的申请要作废。
+    desk.save_item("keyboard", "键盘", price=19900, minimum=16000, shipping=1200, rate=60, cap=6000)
+    assert desk.overview()[0]["status"] == "configured"
+    agent = Server(Tools(desk, "agent"))
+    await call(agent, "record_message", **who, text="175包邮")
+    assert "platform_fee" not in json.dumps(await call(agent, "check_deal", **who))

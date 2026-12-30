@@ -214,6 +214,8 @@ class Tools:
                     "minimum_net": yuan(policy.min_net_fen),
                     "seller_shipping_cost": yuan(policy.shipping_fen),
                     "fixed_fee": yuan(policy.fee_fen),
+                    "platform_fee_rate": f"{policy.rate_bp / 100:.2f}%",
+                    "platform_fee_cap": yuan(policy.cap_fen),
                 }
             rows.append(row)
         return {"items": rows, "currency": "CNY"}
@@ -304,7 +306,14 @@ class Tools:
             return {}
         money = {"offer": yuan(row["offer"]), "shipping_paid_by": row["shipping_paid_by"]}
         # 接待买家的智能体看不到到手价，免得把底线说出去。
-        return money | ({"net_to_owner": yuan(row["net"])} if self.owner else {})
+        if not self.owner:
+            return money
+        fee = row["platform_fee"]
+        return (
+            money
+            | ({"platform_fee": yuan(fee)} if fee is not None else {})
+            | {"net_to_owner": yuan(row["net"])}
+        )
 
     def _step(self, step: dict[str, Any]) -> dict[str, Any]:
         kept: dict[str, Any] = {k: step[k] for k in ("who", "text", "outcome") if k in step}

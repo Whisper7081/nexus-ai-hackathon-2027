@@ -60,7 +60,13 @@ def test_policy_revoke_replay_expiry_and_replacement():
     assert pending.status == "pending"
     changed = lab.apply(
         Configure(
-            action="configure", revision=pending.revision, minimum=16000, shipping=1500, fee=0
+            action="configure",
+            revision=pending.revision,
+            minimum=16000,
+            shipping=1500,
+            fee=0,
+            rate=0,
+            cap=None,
         )
     )
     assert changed.history[1].action == "invalidated"

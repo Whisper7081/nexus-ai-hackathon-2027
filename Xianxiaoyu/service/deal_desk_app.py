@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from agent.deal_desk import LIFETIMES, Conflict, DealDesk, NotFound
 from agent.deal_lab import Terms
 from agent.deal_port import Refused, Unavailable
+from agent.pricing import Rate
 from deal_mcp import DATABASE
 
 PORT = 18766
@@ -55,6 +56,8 @@ class Item(Body):
     minimum: Fen
     shipping: Fen
     fee: Fen = 0
+    rate: Rate
+    cap: Price | None
 
 
 class Lifetime(Body):
@@ -129,6 +132,8 @@ def create_app(desk: DealDesk, token: str) -> FastAPI:
                 minimum=body.minimum,
                 shipping=body.shipping,
                 fee=body.fee,
+                rate=body.rate,
+                cap=body.cap,
             )
         except ValueError as error:
             raise HTTPException(422, "商品信息不对") from error

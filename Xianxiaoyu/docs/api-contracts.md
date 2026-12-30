@@ -22,7 +22,22 @@
 
 message 仅产生 identified、shipping_question 或 clarify。review 校验后才会产生 pending、blocked 或 clarify。approve、reject 只消费相同版本的 pending。申请不会重置五分钟期限。sample100 和 keyboard 重置示例规则，seller90 插入模拟卖家上句，takeover 停止受理，resume 清空当前条件。历史按新到旧提供最近 20 条，含 source、evidence_seq、expires、policy 与 sequence。不接受客户端自行指定卖家证据或授权状态。
 
-`POST /api/pricing/preview` 受本地鉴权保护。请求体为 `{event, policy}`，字段对应 [Offer、Policy](../service/agent/pricing.py)，金额为整数分。返回 Result，含 decision、reason、net_fen、counter_floor_fen、reply_preview。仅试算，无状态，不执行审批、发送或平台改价。非法输入返回 422。
+`POST /api/pricing/preview` 受本地鉴权保护。请求体为 `{event, policy}`，字段对应 [Offer、Policy](../service/agent/pricing.py)，金额为整数分。返回 Result，含 decision、reason、net_fen、counter_floor_fen、platform_fee_fen、reply_preview。仅试算，无状态，不执行审批、发送或平台改价。非法输入返回 422。
+
+### 平台服务费
+
+到手价、最低报价和授权判断都由 [decide](../service/agent/pricing.py) 计算。桌面单文件离线版另有一份 TypeScript 实现，两边用同一份 [fee_cases.json](../service/tests/fee_cases.json) 对照。
+
+- `rate_bp` 是费率，单位万分之一，160 即 1.6%，范围 0 到 3000。`cap_fen` 是单笔封顶，null 为不封顶。`fee_fen` 仍是每单固定费用。
+- 服务费 = 成交额 × 费率，四舍五入到分，再与封顶取小。费率为 0 时 `platform_fee_fen` 为 null，结果与旧记录一致。
+- 最低报价是到手价不低于底线的最小整数分报价。
+- 预设来自 [IT之家转载的闲鱼公示](https://www.ithome.com/0/940/559.htm)：普通卖家 0.6%，单笔封顶 60 元。鱼小铺自 2026-04-18 起合计 1.6%，不封顶。成交额含运费和平台补贴，金额四舍五入到分。未找到平台原始页面，以卖家账号实际费率为准。
+
+以下是假设或未处理的情况：
+
+- 买家付运费时，按运费随订单支付且等于 `shipping_fen` 计入成交额。因此费率大于 0 时必须填写运费，否则返回 check_costs。运费到付不经过平台时，服务费会略微高估。
+- 1.6% 由 0.6% 和 1% 两项组成。公示没有说明是否分别取整，这里按合计费率取整一次，可能相差 1 分。
+- 平台补贴在议价时无法预知，未计入。普通卖家达到高成交量后的额外 1%、拼团等免收情况，需要店主自行调整费率。
 
 ### 议价台账与店主确认页
 
@@ -33,7 +48,7 @@ message 仅产生 identified、shipping_question 或 clarify。review 校验后�
 | GET | `/api/state` | 全部议价、店主以往决定、商品规则和有效期 |
 | POST | `/api/deals/{thread}/decision` | `{revision, action, note}`，action 为 approve、reject、takeover 或 resume |
 | POST | `/api/deals/{thread}/quote` | `{revision, amount, payer}`，记录店主还价，不发送 |
-| POST | `/api/items/{item_id}` | `{title, price, minimum, shipping, fee}`，新增商品或修改规则 |
+| POST | `/api/items/{item_id}` | `{title, price, minimum, shipping, fee, rate, cap}`，新增商品或修改规则。rate 和 cap 必填，cap 可为 null |
 | POST | `/api/lifetime` | `{minutes}`，只接受 5、30、120 |
 
 口令错误 401，来源不符或授权核心拒绝 403，不存在 404，状态已变化或过期 409，字段非法 422，复核不可用 503。

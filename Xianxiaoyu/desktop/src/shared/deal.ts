@@ -6,7 +6,14 @@ export interface DemoStatus {
 }
 export type DealCommand =
   | { action: 'message'; text: string; message_id: string }
-  | { action: 'configure'; shipping: number; minimum: number; fee: number }
+  | {
+      action: 'configure';
+      shipping: number;
+      minimum: number;
+      fee: number;
+      rate: number;
+      cap: number | null;
+    }
   | {
       action:
         | 'approve'
@@ -28,6 +35,8 @@ export interface DealView {
     min_net_fen: number;
     shipping_fen: number;
     fee_fen: number;
+    rate_bp: number;
+    cap_fen: number | null;
   };
   terms: { amount: number; payer: 'seller' | 'buyer' } | null;
   result: PreviewResult | null;

@@ -24,7 +24,15 @@ def run(script: str) -> list[str | int]:
             return ["reused"]
         if step == ":fee":
             lab.apply(
-                Configure(action="configure", revision=rev, minimum=16000, shipping=1200, fee=250)
+                Configure(
+                    action="configure",
+                    revision=rev,
+                    minimum=16000,
+                    shipping=1200,
+                    fee=250,
+                    rate=0,
+                    cap=None,
+                )
             )
         elif step.startswith("+"):
             now[0] += float(step[1:])

@@ -36,8 +36,9 @@ const secondary =
 const panel = 'rounded-3xl border border-slate-200 bg-white p-5 shadow-card sm:p-6';
 
 function fields(v: DealView) {
-  return [v.policy.min_net_fen, v.policy.shipping_fen, v.policy.fee_fen].map((n) =>
-    String(n / 100),
+  const { min_net_fen, shipping_fen, fee_fen, rate_bp, cap_fen } = v.policy;
+  return [min_net_fen, shipping_fen, fee_fen, rate_bp, cap_fen].map((n) =>
+    n === null ? '' : String(n / 100),
   );
 }
 export default function DealLab({ standalone = false }: { standalone?: boolean }) {
@@ -113,7 +114,11 @@ export default function DealLab({ standalone = false }: { standalone?: boolean }
   }, []);
   const dirty = v && values.some((s, i) => s !== fields(v)[i]);
   const amounts = values.map((s) => Math.round(Number(s) * 100));
-  const valid = values.every((s) => /^\d{1,7}(?:\.\d{1,2})?$/.test(s)) && amounts[0] > 0;
+  const valid =
+    values.every((s, i) => /^\d{1,7}(?:\.\d{1,2})?$/.test(s) || (i === 4 && !s)) &&
+    amounts[0] > 0 &&
+    amounts[3] <= 3000 &&
+    (!values[4] || amounts[4] > 0);
   const result = v?.result;
   const paused = v?.status === 'takeover';
   const sample = v?.policy.item_id === 'sample100';
@@ -290,6 +295,11 @@ export default function DealLab({ standalone = false }: { standalone?: boolean }
                           <strong className="text-4xl tracking-tight">
                             {yuan(result.net_fen)}
                           </strong>
+                          <p className="mt-1 text-xs text-slate-500">
+                            {result.platform_fee_fen != null
+                              ? '已扣平台服务费 ' + yuan(result.platform_fee_fen)
+                              : '未扣平台服务费，可在店主规则里填写费率'}
+                          </p>
                         </div>
                       )}
                       {v.result && (
@@ -362,12 +372,13 @@ export default function DealLab({ standalone = false }: { standalone?: boolean }
               </div>
               <section className={panel}>
                 <h2 className="font-bold">店主规则 · 元</h2>
-                <div className="mt-4 grid items-end gap-3 sm:grid-cols-4">
-                  {['最低到手', '卖家运费', '固定费用'].map((name, i) => (
+                <div className="mt-4 grid items-end gap-3 sm:grid-cols-3">
+                  {['最低到手', '卖家运费', '固定费用', '平台费率 %', '单笔封顶'].map((name, i) => (
                     <label key={name} className="text-sm text-slate-600">
                       {name}
                       <input
                         inputMode="decimal"
+                        placeholder={i === 4 ? '不封顶' : undefined}
                         className="mt-1 w-full rounded-lg border border-slate-200 p-2 text-base"
                         value={values[i]}
                         onChange={(e) =>
@@ -385,17 +396,23 @@ export default function DealLab({ standalone = false }: { standalone?: boolean }
                         minimum: amounts[0],
                         shipping: amounts[1],
                         fee: amounts[2],
+                        rate: amounts[3],
+                        cap: values[4] ? amounts[4] : null,
                       })
                     }
                   >
                     应用并撤销旧审批
                   </button>
                 </div>
+                <p className="mt-3 text-xs leading-5 text-slate-500">
+                  按成交额收取，四舍五入到分。参考 2026 年 4 月起的闲鱼规则：普通卖家 0.6%，单笔封顶
+                  60 元；鱼小铺 1.6%，不封顶。请以你的账号实际费率为准。
+                </p>
                 {dirty && (
                   <p className="mt-3 text-sm text-amber-800">
                     {valid
                       ? '更改尚未生效。应用后需重新提交买家消息。'
-                      : '请填写有效金额，最多两位小数，最低到手必须大于零。'}
+                      : '请填写有效金额，最多两位小数。最低到手必须大于零，费率不超过 30。'}
                   </p>
                 )}
               </section>

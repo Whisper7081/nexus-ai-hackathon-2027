@@ -180,9 +180,18 @@ class DealDesk:
 
     # ---------------------------------------------------------------- 店主端
     def save_item(
-        self, item_id: str, title: str, *, price: int, minimum: int, shipping: int, fee: int = 0
+        self,
+        item_id: str,
+        title: str,
+        *,
+        price: int,
+        minimum: int,
+        shipping: int,
+        fee: int = 0,
+        rate: int = 0,
+        cap: int | None = None,
     ) -> None:
-        """新增商品或修改规则，金额为分。规则有变时版本加一，旧审批随之失效。"""
+        """新增商品或修改规则，金额为分，费率为万分比。规则有变时版本加一，旧审批随之失效。"""
         if not _ITEM_ID.fullmatch(item_id) or not 1 <= len(title.strip()) <= 60:
             raise ValueError("商品编号只能用小写字母、数字、- 和 _，名称不超过 60 字")
         with self._db() as db:
@@ -197,6 +206,8 @@ class DealDesk:
                 min_net_fen=minimum,
                 shipping_fen=shipping,
                 fee_fen=fee,
+                rate_bp=rate,
+                cap_fen=cap,
             )
             if old and old != policy:
                 policy = policy.model_copy(update={"version": old.version + 1})
@@ -410,6 +421,7 @@ class DealDesk:
             "offer": entry.terms.amount,
             "shipping_paid_by": entry.terms.payer,
             "net": result.net_fen,
+            "platform_fee": result.platform_fee_fen,
         }
 
     def describe(self, thread: int, view: View) -> dict[str, Any]:

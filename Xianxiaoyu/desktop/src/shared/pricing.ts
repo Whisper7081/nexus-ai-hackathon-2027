@@ -16,6 +16,8 @@ export interface PreviewInput {
     min_net_fen: number;
     shipping_fen: number;
     fee_fen: number;
+    rate_bp: number;
+    cap_fen: number | null;
   };
 }
 export interface PreviewResult {
@@ -23,5 +25,6 @@ export interface PreviewResult {
   reason: string;
   net_fen: number | null;
   counter_floor_fen: number | null;
+  platform_fee_fen: number | null;
   reply_preview: string | null;
 }

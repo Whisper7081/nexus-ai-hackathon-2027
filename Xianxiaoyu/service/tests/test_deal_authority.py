@@ -116,6 +116,8 @@ async def test_unworkable_floor_goes_to_clarify():
             shipping=1200,
             minimum=19900,
             fee=0,
+            rate=0,
+            cap=None,
         )
     )
     await quote(gate, "300包邮")

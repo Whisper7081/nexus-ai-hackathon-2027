@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from pydantic import Field
 
-from agent.pricing import Offer, Policy, Result, Snapshot, decide
+from agent.pricing import Offer, Policy, Rate, Result, Snapshot, decide
 
 
 class Terms(Snapshot):
@@ -97,6 +97,8 @@ class Configure(Snapshot):
     shipping: int = Field(ge=0, le=999999999)
     minimum: int = Field(gt=0, le=999999999)
     fee: int = Field(ge=0, le=999999999)
+    rate: Rate  # 必填，避免漏传时把费率悄悄清零
+    cap: int | None = Field(gt=0, le=999999999)
 
 
 class Choice(Snapshot):
@@ -399,6 +401,8 @@ class SimulatedBoundary:
                     shipping_fen=cmd.shipping,
                     min_net_fen=cmd.minimum,
                     fee_fen=cmd.fee,
+                    rate_bp=cmd.rate,
+                    cap_fen=cmd.cap,
                 )
             )
             return self._save(db, fresh("configured"))

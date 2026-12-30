@@ -18,6 +18,8 @@ it('binds a decision to the server revision and locks stale offers', async () =>
       min_net_fen: 16000,
       shipping_fen: 1200,
       fee_fen: 0,
+      rate_bp: 0,
+      cap_fen: null,
     },
     history: [],
   };
@@ -66,6 +68,8 @@ it('shows who read the offer and never presents a rejected reading as an offer',
     min_net_fen: 16000,
     shipping_fen: 1200,
     fee_fen: 0,
+    rate_bp: 0,
+    cap_fen: null,
   };
   const entry: DealView['history'][number] = {
     sequence: 1,

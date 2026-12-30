@@ -2,20 +2,41 @@ import { useEffect, useState } from 'react';
 import type { PreviewInput, PreviewResult } from '../../shared/pricing';
 import { preview, offlinePreview } from '../api/pricing';
 
-const initial = { offer: '160', list: '199', min: '160', shipping: '12', fee: '0', seller: true };
+const initial = {
+  offer: '160',
+  list: '199',
+  min: '160',
+  shipping: '12',
+  fee: '0',
+  rate: '0',
+  cap: '',
+  seller: true,
+};
 const labels = {
   offer: '买家出价',
   list: '商品标价',
   min: '最低到手',
   shipping: '运费',
   fee: '其他费用',
+  rate: '平台费率 %',
+  cap: '单笔封顶，留空不封顶',
 };
 const money = (v: number) => '¥' + (v / 100).toFixed(2).replace(/\.00$/, '');
 function parse(form: typeof initial): PreviewInput | null {
-  const values = [form.offer, form.list, form.min, form.seller ? form.shipping : '0', form.fee];
+  const values = [
+    form.offer,
+    form.list,
+    form.min,
+    form.shipping,
+    form.fee,
+    form.rate,
+    form.cap || '0',
+  ];
   if (values.some((v) => !/^\d{1,7}(?:\.\d{1,2})?$/.test(v))) return null;
-  const [offer, list, min, shipping, fee] = values.map((v) => Math.round(Number(v) * 100));
-  if (!offer || !list || !min) return null;
+  const [offer, list, min, shipping, fee, rate, cap] = values.map((v) =>
+    Math.round(Number(v) * 100),
+  );
+  if (!offer || !list || !min || rate > 3000 || (form.cap && !cap)) return null;
   return {
     event: {
       item_id: 'keyboard',
@@ -34,6 +55,8 @@ function parse(form: typeof initial): PreviewInput | null {
       min_net_fen: min,
       shipping_fen: shipping,
       fee_fen: fee,
+      rate_bp: rate,
+      cap_fen: cap || null,
     },
   };
 }
@@ -159,7 +182,7 @@ export default function PricingPage({ offline = false }: { offline?: boolean }) 
               <button
                 key={v}
                 className="rounded-full bg-teal-50 px-4 py-2 text-sm font-medium text-teal-800 hover:bg-teal-100"
-                onClick={() => set({ ...initial, offer: v })}
+                onClick={() => set({ ...initial, rate: form.rate, cap: form.cap, offer: v })}
               >
                 ¥{v} 包邮
               </button>
@@ -175,7 +198,7 @@ export default function PricingPage({ offline = false }: { offline?: boolean }) 
                 <input
                   inputMode="decimal"
                   maxLength={10}
-                  disabled={k === 'shipping' && !form.seller}
+                  disabled={k === 'shipping' && !form.seller && !Number(form.rate)}
                   className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-lg font-semibold tabular-nums text-slate-900 focus:bg-white disabled:opacity-40"
                   value={form[k]}
                   onChange={(e) => set({ ...form, [k]: e.target.value })}
@@ -195,6 +218,7 @@ export default function PricingPage({ offline = false }: { offline?: boolean }) 
           </label>
           <p className="text-xs leading-5 text-slate-500">
             上方快捷场景会恢复示例费用。所有金额均可调整，其他费用按每单固定金额计算。
+            平台费按成交额计算，买家付运费时把运费也算进成交额。
           </p>
         </section>
         <section
@@ -202,7 +226,9 @@ export default function PricingPage({ offline = false }: { offline?: boolean }) 
           className="rounded-3xl border border-slate-200 bg-white p-6 shadow-card"
         >
           {!input ? (
-            <p role="alert">请填写有效金额，最多两位小数。出价、标价和底线需大于零。</p>
+            <p role="alert">
+              请填写有效金额，最多两位小数。出价、标价和底线需大于零，费率不超过 30。
+            </p>
           ) : result === undefined ? (
             <p>正在核算…</p>
           ) : result === null ? (
@@ -241,6 +267,11 @@ export default function PricingPage({ offline = false }: { offline?: boolean }) 
                     − {money((form.seller ? input.policy.shipping_fen : 0) + input.policy.fee_fen)}
                   </b>
                 </p>
+                {result.platform_fee_fen !== null && (
+                  <p className={row}>
+                    平台服务费 <b>− {money(result.platform_fee_fen)}</b>
+                  </p>
+                )}
                 <p className={row}>
                   最低可接受报价 <b>{floor ? money(floor) : '待核实'}</b>
                 </p>
@@ -248,7 +279,7 @@ export default function PricingPage({ offline = false }: { offline?: boolean }) 
               <div className="rounded-xl bg-slate-50 p-4 text-sm leading-6">
                 {floor
                   ? blocked
-                    ? '到手还差 ' +
+                    ? '报价还差 ' +
                       money(floor - input.event.offer_fen) +
                       '，建议拒绝原价或重新报价。'
                     : '到手已达到底线，可由店主决定是否接受。'
