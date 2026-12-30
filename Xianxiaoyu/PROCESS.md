@@ -56,7 +56,7 @@ Windows 11 验收通过。使用文件关联从项目外的含空格目录打开
 
 第三阶段冻结检查点。分支 feat/local-pricing-lab，远端 main 仍为 5b032b8。service 下运行 `python -m scripts.deal_acceptance dev` 和 `python -m scripts.deal_acceptance hold`。用 git hash-object 核对 scripts/deal_dev.json 为 38433fbe6108c8a963bce956e3ec487bed28d4cd，scripts/deal_hold.json 为 3af3203a2a95a3143dac09eb8f40a50480f8f593。原 agent/deal_lab.py 文件标识 36a253c148173632462a80195ddfe7c6d2b27026。12 条新开发用例中原实现错 4 条，D1 和 D2 将上标或圈号拼成金额，D10 和 D11 将运费咨询和明确撤销归为澄清。原撤销已阻止旧审批，新版细分原因。另有 16 条独立留出用例，基线输出先封存。
 
-本地分支 feat/local-pricing-lab，基线 5b032b8，改动未提交。沿用模拟适配器，未接入真实模型、账号、发送及改价。原议价频率监测和回复护栏未修改。待与 Whisper 核对真实边界接口和上下文字段。
+本地分支 feat/local-pricing-lab，基线 5b032b8，本节写于各阶段提交之前。当时沿用模拟适配器，未接入真实模型、账号、发送及改价。原议价频率监测和回复护栏未修改。待与 Whisper 核对真实边界接口和上下文字段。
 
 ### 复演
 
