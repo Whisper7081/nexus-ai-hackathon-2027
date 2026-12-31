@@ -64,3 +64,38 @@ it('takes a percentage fee and keeps it when switching examples', async () => {
   fireEvent.change(screen.getByLabelText('平台费率 %'), { target: { value: '31' } });
   expect(screen.getByRole('alert')).toBeInTheDocument();
 });
+
+it('实际商品只带入可识别的标价，使用真实商品 ID 做本地试算', async () => {
+  const request = vi.spyOn(api, 'preview').mockImplementation(api.offlinePreview);
+  try {
+    render(<PricingPage product={{ item_id: 'box', title: '木盒', price: '¥29.90 元' }} />);
+    expect(screen.getByLabelText('商品标价')).toHaveValue('29.90');
+    expect(screen.queryByText(/机械键盘/)).toBeNull();
+    for (const [label, value] of [
+      ['最低到手', '20'],
+      ['买家出价', '25'],
+      ['运费', '2'],
+      ['固定费用', '0'],
+      ['平台费率 %', '0'],
+    ]) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    expect(request).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('运费承担方'), { target: { value: 'seller' } });
+    expect(await screen.findByText('¥23')).toBeInTheDocument();
+    expect(request.mock.calls[0][0]).toMatchObject({
+      event: { item_id: 'box', offer_fen: 2500 },
+      policy: { item_id: 'box', list_fen: 2990 },
+    });
+    expect(screen.queryByText('模拟批准')).toBeNull();
+    fireEvent.click(screen.getByText('重置报价'));
+    expect(screen.getByLabelText('买家出价')).toHaveValue('');
+    expect(screen.getByLabelText('商品标价')).toHaveValue('29.90');
+  } finally {
+    request.mockRestore();
+  }
+});
+it('不猜测区间价或多规格标价', () => {
+  render(<PricingPage product={{ item_id: 'box', title: '木盒', price: '20-30' }} />);
+  expect(screen.getByLabelText('商品标价')).toHaveValue('');
+});

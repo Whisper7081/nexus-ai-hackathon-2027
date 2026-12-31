@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { ItemKnowledgeDetail } from '../../shared/api';
 import type { PreviewInput, PreviewResult } from '../../shared/pricing';
 import { preview, offlinePreview } from '../api/pricing';
 
@@ -22,7 +23,26 @@ const labels = {
   cap: '单笔封顶，留空不封顶',
 };
 const money = (v: number) => '¥' + (v / 100).toFixed(2).replace(/\.00$/, '');
-function parse(form: typeof initial): PreviewInput | null {
+type Product = Pick<ItemKnowledgeDetail, 'item_id' | 'title' | 'price'>;
+type Form = Omit<typeof initial, 'seller'> & { seller: boolean | null };
+
+function fromProduct(product?: Product): Form {
+  if (!product) return initial;
+  const price = product.price.trim().match(/^[¥￥]?\s*(\d{1,7}(?:\.\d{1,2})?)\s*元?$/)?.[1];
+  return {
+    list: price && Number(price) > 0 ? price : '',
+    offer: '',
+    min: '',
+    shipping: '',
+    fee: '',
+    rate: '',
+    cap: '',
+    seller: null,
+  };
+}
+
+function parse(form: Form, itemId = 'keyboard'): PreviewInput | null {
+  if (form.seller === null) return null;
   const values = [
     form.offer,
     form.list,
@@ -39,7 +59,7 @@ function parse(form: typeof initial): PreviewInput | null {
   if (!offer || !list || !min || rate > 3000 || (form.cap && !cap)) return null;
   return {
     event: {
-      item_id: 'keyboard',
+      item_id: itemId,
       session_id: 'preview',
       message_id: 'sample',
       quantity: 1,
@@ -48,7 +68,7 @@ function parse(form: typeof initial): PreviewInput | null {
       shipping_paid_by: form.seller ? 'seller' : 'buyer',
     },
     policy: {
-      item_id: 'keyboard',
+      item_id: itemId,
       version: 1,
       mode: 'review',
       list_fen: list,
@@ -99,13 +119,19 @@ function Keyboard() {
   );
 }
 
-export default function PricingPage({ offline = false }: { offline?: boolean }) {
-  const [form, set] = useState(initial);
+export default function PricingPage({
+  offline = false,
+  product,
+}: {
+  offline?: boolean;
+  product?: Product;
+}) {
+  const [form, set] = useState<Form>(() => fromProduct(product));
   const [log, record] = useState<string[]>([]);
   const [attempt, retry] = useState(0);
-  const [output, show] = useState<{ form: typeof initial; result: PreviewResult | null }>();
+  const [output, show] = useState<{ form: Form; result: PreviewResult | null }>();
   useEffect(() => {
-    const input = parse(form);
+    const input = parse(form, product?.item_id);
     if (!input) return;
     const controller = new AbortController();
     const timer = setTimeout(
@@ -125,8 +151,8 @@ export default function PricingPage({ offline = false }: { offline?: boolean }) 
       clearTimeout(timer);
       controller.abort();
     };
-  }, [form, offline, attempt]);
-  const input = parse(form);
+  }, [form, offline, attempt, product?.item_id]);
+  const input = parse(form, product?.item_id);
   const result = output?.form === form ? output.result : undefined;
   const floor = result?.counter_floor_fen;
   const ready = result?.reason === 'owner_confirmation' && result.decision === 'review';
@@ -152,10 +178,14 @@ export default function PricingPage({ offline = false }: { offline?: boolean }) 
   return (
     <div className="mx-auto max-w-5xl space-y-5 pb-8 text-slate-800">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold tracking-tight">议价工作台</h1>
+        {product ? (
+          <h3 className="font-semibold">单件议价试算</h3>
+        ) : (
+          <h1 className="text-2xl font-bold tracking-tight">议价工作台</h1>
+        )}
         <div className="flex items-center gap-3 text-xs text-slate-500">
           仅模拟
-          <button className={action} onClick={() => set({ ...initial })}>
+          <button className={action} onClick={() => set({ ...fromProduct(product) })}>
             重置报价
           </button>
         </div>
@@ -163,31 +193,39 @@ export default function PricingPage({ offline = false }: { offline?: boolean }) 
       <section className="flex items-center justify-between rounded-3xl bg-teal-950 px-7 py-5 text-white">
         <div className="space-y-3">
           <span className="text-xs font-medium tracking-widest text-teal-200">
-            闲小鱼 / 模拟商品 01
+            {product ? `商品 ${product.item_id}` : '闲小鱼 / 模拟商品 01'}
           </span>
-          <h2 className="text-xl font-semibold sm:text-2xl">无线机械键盘 · 青轴</h2>
+          <h2 className="text-xl font-semibold sm:text-2xl">
+            {product ? product.title || '未提供标题' : '无线机械键盘 · 青轴'}
+          </h2>
           <p className="text-sm text-teal-100">
-            标价 {input ? money(input.policy.list_fen) : '—'} · 单件 · 店主确认
+            标价{' '}
+            {/^[0-9]{1,7}(?:\.\d{1,2})?$/.test(form.list)
+              ? money(Math.round(Number(form.list) * 100))
+              : '未提供'}{' '}
+            · 单件 · {product ? '只读试算' : '店主确认'}
           </p>
         </div>
-        <Keyboard />
+        {!product && <Keyboard />}
       </section>
-      <div className="grid gap-5 md:grid-cols-2">
+      <div className={product ? 'grid gap-4' : 'grid gap-5 md:grid-cols-2'}>
         <section className="space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-card">
           <h2 className="font-bold">
             交易条件 <span className="text-xs font-normal text-slate-500"> / 元</span>
           </h2>
-          <div className="flex flex-wrap gap-2">
-            {['160', '172', '185'].map((v) => (
-              <button
-                key={v}
-                className="rounded-full bg-teal-50 px-4 py-2 text-sm font-medium text-teal-800 hover:bg-teal-100"
-                onClick={() => set({ ...initial, rate: form.rate, cap: form.cap, offer: v })}
-              >
-                ¥{v} 包邮
-              </button>
-            ))}
-          </div>
+          {!product && (
+            <div className="flex flex-wrap gap-2">
+              {['160', '172', '185'].map((v) => (
+                <button
+                  key={v}
+                  className="rounded-full bg-teal-50 px-4 py-2 text-sm font-medium text-teal-800 hover:bg-teal-100"
+                  onClick={() => set({ ...initial, rate: form.rate, cap: form.cap, offer: v })}
+                >
+                  ¥{v} 包邮
+                </button>
+              ))}
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-4">
             {(Object.keys(labels) as (keyof typeof labels)[]).map((k) => (
               <label
@@ -198,7 +236,7 @@ export default function PricingPage({ offline = false }: { offline?: boolean }) 
                 <input
                   inputMode="decimal"
                   maxLength={10}
-                  disabled={k === 'shipping' && !form.seller && !Number(form.rate)}
+                  disabled={!product && k === 'shipping' && !form.seller && !Number(form.rate)}
                   className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-lg font-semibold tabular-nums text-slate-900 focus:bg-white disabled:opacity-40"
                   value={form[k]}
                   onChange={(e) => set({ ...form, [k]: e.target.value })}
@@ -206,25 +244,51 @@ export default function PricingPage({ offline = false }: { offline?: boolean }) 
               </label>
             ))}
           </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={form.seller}
-              onChange={(e) =>
-                set({ ...form, seller: e.target.checked, shipping: form.shipping || '0' })
-              }
-            />
-            卖家承担运费
-          </label>
+          {product ? (
+            <label className="flex items-center gap-3 text-sm">
+              运费承担方
+              <select
+                className="input"
+                value={form.seller === null ? '' : form.seller ? 'seller' : 'buyer'}
+                onChange={(e) =>
+                  set({ ...form, seller: e.target.value ? e.target.value === 'seller' : null })
+                }
+              >
+                <option value="">请选择</option>
+                <option value="seller">卖家</option>
+                <option value="buyer">买家</option>
+              </select>
+            </label>
+          ) : (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={form.seller === true}
+                onChange={(e) =>
+                  set({ ...form, seller: e.target.checked, shipping: form.shipping || '0' })
+                }
+              />
+              卖家承担运费
+            </label>
+          )}
           <p className="text-xs leading-5 text-slate-500">
-            点上方报价会恢复示例费用，平台费率保留。平台服务费按成交额计算，买家付运费时运费也算进去。
+            {product
+              ? '请核对标价并填写实际费用，免费项目填 0。试算不会发送消息、修改价格或写入台账。'
+              : '点上方报价会恢复示例费用，平台费率保留。'}
+            平台服务费按成交额计算，买家付运费时运费也算进去。
           </p>
         </section>
         <section
           aria-live="polite"
           className="rounded-3xl border border-slate-200 bg-white p-6 shadow-card"
         >
-          {!input ? (
+          {product &&
+          (form.seller === null ||
+            [form.list, form.offer, form.min, form.fee, form.shipping, form.rate].includes('')) ? (
+            <p className="text-sm text-slate-600">
+              填完标价、报价、最低到手和费用，选择运费承担方后自动试算。
+            </p>
+          ) : !input ? (
             <p role="alert">
               请填写有效金额，最多两位小数。出价、标价和底线需大于零，费率不超过 30。
             </p>
@@ -250,7 +314,13 @@ export default function PricingPage({ offline = false }: { offline?: boolean }) 
                     (ready ? 'bg-teal-50 text-teal-800' : 'bg-amber-100 text-amber-900')
                   }
                 >
-                  {ready ? '等待店主确认' : blocked ? '低于底线' : '请核对条件'}
+                  {ready
+                    ? product
+                      ? '达到底线'
+                      : '等待店主确认'
+                    : blocked
+                      ? '低于底线'
+                      : '请核对条件'}
                 </span>
               </div>
               <strong className="block py-3 text-5xl tracking-tight">
@@ -293,7 +363,7 @@ export default function PricingPage({ offline = false }: { offline?: boolean }) 
                     按 {money(floor)} 重新试算
                   </button>
                 )}
-                {ready && (
+                {!product && ready && (
                   <button
                     className="rounded-xl bg-teal-800 px-4 py-3 text-sm font-semibold text-white hover:bg-teal-900"
                     onClick={() => save('模拟批准')}
@@ -301,9 +371,11 @@ export default function PricingPage({ offline = false }: { offline?: boolean }) 
                     模拟批准
                   </button>
                 )}
-                <button className={action} onClick={() => save('拒绝报价')}>
-                  模拟拒绝
-                </button>
+                {!product && (
+                  <button className={action} onClick={() => save('拒绝报价')}>
+                    模拟拒绝
+                  </button>
+                )}
               </div>
               <p className="mt-4 text-xs text-slate-500">
                 仅供店主查看。不会发送消息或修改平台价格。
@@ -312,27 +384,29 @@ export default function PricingPage({ offline = false }: { offline?: boolean }) 
           )}
         </section>
       </div>
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 text-sm">
-        <div className={row}>
-          <h2 className="font-bold">本次模拟记录</h2>
-          <button
-            disabled={!log.length}
-            className="text-teal-800 disabled:text-slate-400"
-            onClick={() => record([])}
-          >
-            清空记录
-          </button>
-        </div>
-        {log.length ? (
-          log.map((line, i) => (
-            <p key={i} className="border-t py-3">
-              {line}
-            </p>
-          ))
-        ) : (
-          <p className="text-slate-500">批准或拒绝后在此显示，离开页面后清空。</p>
-        )}
-      </section>
+      {!product && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 text-sm">
+          <div className={row}>
+            <h2 className="font-bold">本次模拟记录</h2>
+            <button
+              disabled={!log.length}
+              className="text-teal-800 disabled:text-slate-400"
+              onClick={() => record([])}
+            >
+              清空记录
+            </button>
+          </div>
+          {log.length ? (
+            log.map((line, i) => (
+              <p key={i} className="border-t py-3">
+                {line}
+              </p>
+            ))
+          ) : (
+            <p className="text-slate-500">批准或拒绝后在此显示，离开页面后清空。</p>
+          )}
+        </section>
+      )}
     </div>
   );
 }

@@ -68,8 +68,9 @@ message 仅产生 identified、shipping_question 或 clarify。review 校验后�
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
-| GET | `/api/xianyu/status` | 闲鱼通道状态与登录态（`cookie_configured`、`unb_masked`、`auth_detail`、`saved_at`、`expires_at`） |
-| POST | `/api/xianyu/login` | 提交浏览器 Cookie：校验并验证后写入系统钥匙串；真实通道尝试重连 |
+| GET | `/api/xianyu/status` | 闲鱼通道状态与登录态（`cookie_configured`、`unb_masked`、`auth_detail`、`saved_at`、`expires_at`、`last_error`） |
+| POST | `/api/xianyu/login` | 提交浏览器 Cookie：校验并验证后写入系统钥匙串；真实通道重启消费者，异步注册成功后各自动同步一次。以状态接口的 `connected` 为准 |
+| POST | `/api/xianyu/sync-conversations` | 无请求体。最近 20 个会话各最多 20 条，返回 `{"count": 新导入消息数}`。只写会话与学习档案，不触发回复。系统会话、空页、不支持的内容和重复消息不计入新增。失败时审计摘要包含已导入数、阶段及脱敏原因 |
 | POST | `/api/xianyu/logout` | 删除系统钥匙串中的闲鱼 Cookie 与元数据；真实通道断开连接 |
 | GET | `/api/qq/status` | QQ 配置、白名单、WebSocket 状态（`ws_connected`、`last_ws_event_at`、`last_ws_error`） |
 | POST | `/api/qq/events` | QQ webhook 事件入口；支持 `op=13` Ed25519 回调校验（需 `QQ_VALIDATION_TOKEN`）与事件验签，验签失败返回 401 |
@@ -99,6 +100,7 @@ message 仅产生 identified、shipping_question 或 clarify。review 校验后�
 | --- | --- | --- |
 | GET | `/api/items` | 本地商品资料清单 |
 | GET | `/api/items/{item_id}` | 商品详情只读；404 表示通道拿不到，命中时自动登记本地商品资料 |
+| POST | `/api/items/sync-all` | 无请求体。最多 5 页共 100 个在售商品，保留手工备注、别名和图片。返回 `{"count": 写入快照数}` |
 | POST | `/api/items/{item_id}/sync` | 从闲鱼通道拉取商品快照并更新本地资料，保留已有补充文字与图片 |
 | GET / PUT | `/api/items/{item_id}/knowledge` | 读取或保存商品补充文字资料与防串货识别别名 |
 | POST / GET / DELETE | `/api/items/{item_id}/images[/{image_id}]` | 上传商品图片与发送说明（base64）、预览、删除 |
@@ -136,6 +138,11 @@ message 仅产生 identified、shipping_question 或 clarify。review 校验后�
 | --- | --- | --- |
 | POST | `/api/simulate/inbound` | 直接同步处理一条模拟买家消息；仅 `XIANYU_BACKEND=mock` 时可用（否则 409） |
 | POST | `/api/simulate/push` | 将模拟消息入队并走后台 worker；仅 `mock` 通道可用（否则 409） |
+
+两个批量同步接口均需登录真实通道，历史同步还需 WebSocket 就绪。未就绪返回 409，同步失败返回 502，超时返回 504。并发同类请求共享任务，已写入的记录在失败后保留，可幂等重试。
+
+- GET /api/xianyu/status 的 `sync` 包含当前登录期间的 `items` 和 `conversations`，未启动的任务可缺省。状态包含 `state`（waiting / running / ok / partial / error）、已写入的 `count`、单项失败数 `failed`、脱敏提示 `detail` 和结束时间 `finished_at`。登出或换号清空。
+- 若只有部分商品或会话失败，两项同步接口仍返回 200，并在 `count` 外返回 `failed`。会话的 count 统计新增消息，failed 统计失败会话。单个会话超时、失效或格式错误会跳过，鉴权失败、限流或断线会终止本轮。
 
 ## 契约规则
 
